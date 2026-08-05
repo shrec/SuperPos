@@ -361,3 +361,49 @@ overclaim ("dominates BP") replaced by a precise, defended statement. The
 remaining honest step is real PDB packing against a field baseline (SCWRL /
 dead-end elimination) before packing is promoted from probe to claimed SDK
 domain.
+
+## Wave functions in the process — measured, not asserted
+
+Experiment 24 answers a direct question: if the process uses wave functions
+(complex amplitudes) and unitary operators instead of real-valued relaxation,
+what happens? The repository already has a classically-efficient version of
+this — `amplitude_solver` evolves one complex amplitude vector per variable
+with an alternating cost-phase unitary `exp(-i γ E)` and a shift-mixer unitary
+`exp(-i β M)` (a product-state QAOA), where amplitudes of a variable's
+alternatives add and can cancel (interference). Both solvers were given the
+same optimized hot path and compared at matched wall-clock (~12 ms) on
+frustrated packing across the clash sweep, 24 paired instances.
+
+Result — the amplitude solver is dramatically **worse** here, at every
+frustration level (mean reached energy, lower better):
+
+| clash prob | projection | amplitude | bp-tuned |
+|---:|---:|---:|---:|
+| 0.20 | −2.86 | 41.74 | −2.29 |
+| 0.35 | 13.78 | 82.34 | 16.68 |
+| 0.50 | 43.11 | 121.57 | 45.60 |
+| 0.65 | 82.57 | 164.13 | 84.76 |
+| 0.80 | 134.04 | 207.42 | 134.55 |
+
+Paired (amplitude − projection): projection better **5/5**, every CI excluding
+zero by a wide margin, with amplitude given equal-or-more wall-clock.
+
+Why, and why it matters. The classically-affordable wave-function version is a
+*product state*: one amplitude vector per variable, no entanglement between
+variables, O(N q). Its interference is single-site — it cannot represent the
+correlated low-energy configurations a frustrated landscape requires — and a
+unitary process does not dissipate, so it lacks the monotone energy descent
+that makes the real-valued relaxation effective. The genuine power of a
+wave-function optimizer would come from *entanglement* (a joint amplitude
+tensor), but that costs exponentially to simulate classically for unstructured
+problems (the experiment 10–11 wall) and needs real quantum hardware. So there
+is no free lunch: the classically-cheap wave-function version loses to plain
+relaxation here, and the version that could win is classically intractable —
+an empirical restatement, inside our own solver comparison, of the boundary the
+separated-CHSH audit drew.
+
+Caveats: the QAOA angle schedule was a simple geometric anneal, not separately
+optimized (a schedule sweep is the fair follow-up, though the product-state
+ansatz is a fundamental, not a tuning, limit), and this is one problem class.
+The honest headline stands: on frustrated packing, introducing classically-
+efficient wave functions and unitary operators did not help — it hurt.

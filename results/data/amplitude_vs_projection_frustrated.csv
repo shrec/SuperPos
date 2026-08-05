@@ -1,0 +1,16 @@
+clash_prob,method,mean_energy,median_time_ms
+0.2,projection,-2.8606,11.9762
+0.2,amplitude,41.7417,15.3293
+0.2,bp-tuned,-2.2945,14.3751
+0.35,projection,13.7809,11.4519
+0.35,amplitude,82.3413,15.6590
+0.35,bp-tuned,16.6797,14.5087
+0.5,projection,43.1082,12.0676
+0.5,amplitude,121.5749,13.7600
+0.5,bp-tuned,45.5994,15.1041
+0.65,projection,82.5676,11.8786
+0.65,amplitude,164.1302,14.1688
+0.65,bp-tuned,84.7581,14.8639
+0.8,projection,134.0429,12.1266
+0.8,amplitude,207.4186,13.7503
+0.8,bp-tuned,134.5505,14.6259
