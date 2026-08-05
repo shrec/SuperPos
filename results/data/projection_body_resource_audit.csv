@@ -1,0 +1,19 @@
+nodes,average_degree,representation,physical_state_holders,internal_ternary_degrees,exposed_projection_ports,explicit_internal_consistency_relations,external_projection_channel_couplers
+64,2.2,Natural projection bodies,64,192,832,0,910
+64,2.2,Expanded scalar projection ports,832,832,832,640,910
+64,4.0,Natural projection bodies,64,192,832,0,1664
+64,4.0,Expanded scalar projection ports,832,832,832,640,1664
+64,6.0,Natural projection bodies,64,192,832,0,2496
+64,6.0,Expanded scalar projection ports,832,832,832,640,2496
+128,2.2,Natural projection bodies,128,384,1664,0,1820
+128,2.2,Expanded scalar projection ports,1664,1664,1664,1280,1820
+128,4.0,Natural projection bodies,128,384,1664,0,3328
+128,4.0,Expanded scalar projection ports,1664,1664,1664,1280,3328
+128,6.0,Natural projection bodies,128,384,1664,0,4992
+128,6.0,Expanded scalar projection ports,1664,1664,1664,1280,4992
+256,2.2,Natural projection bodies,256,768,3328,0,3653
+256,2.2,Expanded scalar projection ports,3328,3328,3328,2560,3653
+256,4.0,Natural projection bodies,256,768,3328,0,6656
+256,4.0,Expanded scalar projection ports,3328,3328,3328,2560,6656
+256,6.0,Natural projection bodies,256,768,3328,0,9984
+256,6.0,Expanded scalar projection ports,3328,3328,3328,2560,9984

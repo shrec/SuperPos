@@ -1,0 +1,6 @@
+noise,mean_node_accuracy,full_pattern_success_rate,trials
+0.0,1.0,1.0,100
+0.3,1.0,1.0,100
+0.5,1.0,1.0,100
+0.8,0.939375,0.49,100
+1.0,0.74375,0.03,100

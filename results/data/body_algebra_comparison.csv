@@ -1,0 +1,9 @@
+body,is_standard_die,ports,states,state_bits,readout_bits_one_port,states_per_port,minimum_distance,predicted_minimum_distance,law_holds,max_fixed_ports_non_identity,guaranteed_corrected_errors,guaranteed_detected_errors,minimal_separating_sensors,dense_edge_multiplies,permutation_edge_operations,edge_operation_ratio
+coin-2,True,2,2,1.0,1.0,1.0,2,2,True,0,0,1,1,4,2,2
+tetrahedron-4,True,4,12,3.584962500721156,2.0,3.0,3,3,True,1,1,2,2,144,12,12
+cube-face-6,True,6,24,4.584962500721156,2.584962500721156,4.0,4,4,True,2,1,3,2,576,24,24
+octahedron-face-8,True,8,24,4.584962500721156,3.0,3.0,6,6,True,2,2,5,2,576,24,24
+trapezohedron-10,True,10,10,3.321928094887362,3.321928094887362,1.0,10,10,True,0,4,9,1,100,10,10
+cube-edge-12,False,12,24,4.584962500721156,3.584962500721156,2.0,10,10,True,2,4,9,2,576,24,24
+dodecahedron-face-12,True,12,60,5.906890595608519,3.584962500721156,5.0,10,10,True,2,4,9,2,3600,60,60
+icosahedron-face-20,True,20,60,5.906890595608519,4.321928094887363,3.0,18,18,True,2,8,17,2,3600,60,60

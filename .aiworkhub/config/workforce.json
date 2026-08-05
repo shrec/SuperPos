@@ -1,0 +1,190 @@
+{
+  "revision": 1,
+  "schema_id": "aiworkhub.workforce_catalog.v1",
+  "workers": [
+    {
+      "adapter_id": "claude_cli",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 200000,
+      "max_risk": "medium",
+      "model": "haiku",
+      "provider": "anthropic",
+      "quality_ceiling": 0.85,
+      "supports": [
+        "mechanical",
+        "code",
+        "review"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "claude-haiku"
+    },
+    {
+      "adapter_id": "claude_cli",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 1000000,
+      "max_risk": "high",
+      "model": "sonnet",
+      "provider": "anthropic",
+      "quality_ceiling": 0.97,
+      "supports": [
+        "mechanical",
+        "code",
+        "research",
+        "linguistic",
+        "review"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "claude-sonnet-5"
+    },
+    {
+      "adapter_id": "claude_cli",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 1000000,
+      "max_risk": "critical",
+      "model": "opus",
+      "provider": "anthropic",
+      "quality_ceiling": 1.0,
+      "supports": [
+        "code",
+        "research",
+        "linguistic",
+        "review"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "claude-opus-5"
+    },
+    {
+      "adapter_id": "codex_cli",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 921000,
+      "max_risk": "critical",
+      "model": "gpt-5.5",
+      "provider": "openai",
+      "quality_ceiling": 1.0,
+      "supports": [
+        "code",
+        "research",
+        "linguistic",
+        "review"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "gpt-5.5"
+    },
+    {
+      "adapter_id": "codex_cli",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 272000,
+      "max_risk": "high",
+      "model": "gpt-5.3-codex",
+      "provider": "openai",
+      "quality_ceiling": 0.96,
+      "supports": [
+        "mechanical",
+        "code",
+        "review"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "gpt-5.3-codex"
+    },
+    {
+      "adapter_id": "codex_cli",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 272000,
+      "max_risk": "medium",
+      "model": "gpt-5.3-codex-spark",
+      "provider": "openai",
+      "quality_ceiling": 0.88,
+      "supports": [
+        "mechanical",
+        "code"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "gpt-5.3-codex-spark"
+    },
+    {
+      "adapter_id": "deepseek_vscode_lm",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 1000000,
+      "max_risk": "high",
+      "model": "deepseek-v4-pro",
+      "provider": "deepseek",
+      "quality_ceiling": 0.96,
+      "supports": [
+        "mechanical",
+        "code",
+        "research",
+        "review"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "deepseek-v4-pro"
+    },
+    {
+      "adapter_id": "deepseek_vscode_lm",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 1000000,
+      "max_risk": "medium",
+      "model": "deepseek-v4-flash",
+      "provider": "deepseek",
+      "quality_ceiling": 0.86,
+      "supports": [
+        "mechanical",
+        "code"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "deepseek-v4-flash"
+    },
+    {
+      "adapter_id": "glm_vscode_lm",
+      "enabled": true,
+      "manager_score_adjustment": 0.0,
+      "max_context_tokens": 1000000,
+      "max_risk": "high",
+      "model": "glm-5.2",
+      "provider": "zhipu",
+      "quality_ceiling": 0.95,
+      "supports": [
+        "mechanical",
+        "code",
+        "research",
+        "review"
+      ],
+      "tools": [
+        "filesystem",
+        "source-graph"
+      ],
+      "worker_id": "glm-5.2"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+gate,measurement_angle_radians,worst_corrected_fidelity,conjugated_X_distance_to_nearest_Pauli,is_non_clifford_by_pauli_test,measurement_outcomes_checked
+Hadamard step,0.0,0.9999999999999991,3.1560822113208575e-16,False,400
+Non-Clifford H·T step,0.7853981633974483,0.9999999999999991,1.0823922002923938,True,400
+Generic phase step,0.37,0.9999999999999991,0.5202793649337463,True,400

@@ -1,0 +1,2 @@
+internal_bits,complete_states,face_ports,edge_ports,corner_ports,all_geometric_ports,implicit_deterministic_relations,minimum_binary_sensor_channels,number_of_minimal_sensor_triples,proper_rotation_routes,state_route_combinations_with_axis_identity,three_input_boolean_functions_from_corners
+3,8,6,12,8,26,23,3,8,24,192,256

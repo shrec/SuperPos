@@ -1,0 +1,12 @@
+local_states,bodies,explicit_amplitudes,structured_bond_dimension,generic_bond_dimension,maximum_possible_bond_dimension,generic_is_maximal,structured_local_coefficients,generic_required_coefficients
+2,4,16,2,4,4,True,14,16
+2,6,64,2,8,8,True,22,64
+2,8,256,2,16,16,True,30,256
+2,10,1024,2,32,32,True,38,1024
+2,12,4096,2,64,64,True,46,4096
+3,4,81,3,9,9,True,30,81
+3,6,729,3,27,27,True,48,729
+3,8,6561,3,81,81,True,66,6561
+6,3,216,6,6,6,True,78,216
+6,4,1296,6,36,36,True,114,1296
+6,5,7776,6,36,36,True,150,7776

@@ -1,0 +1,2 @@
+pattern,random_input_pairs,measurement_branches_per_pair,worst_corrected_gate_fidelity,known_product_input_output_entropy_bits,maximum_two_qubit_entropy_bits,byproduct_on_output_A,byproduct_on_output_B,entangling_gate
+Two logical wires with one local output-output CZ edge,250,4,0.9999999999999989,1.0,1.0,X^mA Z^mB,Z^mA X^mB,CZ

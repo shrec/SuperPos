@@ -1,0 +1,2 @@
+904373b664e1db21eb0cb1a74628fe63d912a0d788f3802071cf57c5b88b5700  /mnt/data/NaturalSuperpositionComputing_full_transfer_with_chat_2026-08-05.tar.gz
+4b97fd66dc66e53b5fa527bebac1ab63502a314bb6b3b72e6814c3f717df7ba2  /mnt/data/NaturalSuperpositionComputing_full_transfer_with_chat_2026-08-05.zip

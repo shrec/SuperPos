@@ -1,0 +1,7 @@
+{
+  "disabled_languages": [],
+  "exclude_dirs": [],
+  "exclude_globs": [],
+  "revision": 1,
+  "schema_id": "aiworkhub.source_graph.policy.v2"
+}

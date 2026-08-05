@@ -1,0 +1,3 @@
+representation,physical_body_count,explicit_ternary_variables,simultaneously_exposed_port_values,external_constraints,internal_consistency_constraints,total_explicit_constraints,planted_system_consistent,gf3_equation_rank,solution_space_dimension_trits
+Natural projection bodies,64,192,832,384,0,384,True,192,0
+Expanded scalar ports,0,832,832,384,640,1024,True,192,0

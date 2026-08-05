@@ -1,0 +1,10 @@
+.venv/
+.aiworkhub/source_graph/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+.DS_Store

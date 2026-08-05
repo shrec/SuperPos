@@ -1,0 +1,10 @@
+nodes,solver,success_rate,mean_best_conflicts,median_best_conflicts,median_first_solution_round,active_fraction_per_round,trials,round_limit
+24,"Soft projection, 100% synchronous",0.9833333333333333,0.016666666666666666,0.0,76.0,1.0,60,600
+24,"Hard ternary, 100% synchronous",0.0,18.316666666666666,19.0,,1.0,60,600
+24,"Hard ternary, 75% active",0.9833333333333333,0.016666666666666666,0.0,85.0,0.75,60,600
+48,"Soft projection, 100% synchronous",0.8666666666666667,0.3333333333333333,0.0,80.5,1.0,60,600
+48,"Hard ternary, 100% synchronous",0.0,41.95,41.0,,1.0,60,600
+48,"Hard ternary, 75% active",0.8833333333333333,0.2,0.0,125.0,0.75,60,600
+96,"Soft projection, 100% synchronous",0.6333333333333333,1.6333333333333333,0.0,92.0,1.0,60,600
+96,"Hard ternary, 100% synchronous",0.0,87.46666666666667,88.0,,1.0,60,600
+96,"Hard ternary, 75% active",0.7833333333333333,0.8833333333333333,0.0,168.0,0.75,60,600

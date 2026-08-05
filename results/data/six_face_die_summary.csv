@@ -1,0 +1,12 @@
+property,value
+Concurrent primary face outputs,6
+Complete spatial orientations,24
+Orientation information (bits),4.584962500721156
+Full six-face code minimum distance,4
+Guaranteed corrected bad face readouts,1
+Guaranteed detected bad face readouts,3
+Minimal adjacent sensors for exact orientation,2
+Separating two-sensor placements,12
+Physical edge relations,12
+Physical corner relations,8
+Rotation algebra is non-commutative,True

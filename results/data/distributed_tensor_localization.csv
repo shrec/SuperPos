@@ -1,0 +1,5 @@
+local_states,bodies,interior_bodies_measured,endpoint_schmidt_rank,endpoint_entropy_bits,maximum_entropy_bits
+2,4,2,2,1.0,1.0
+3,4,2,3,1.584962500721156,1.584962500721156
+6,3,1,6,2.584962500721156,2.584962500721156
+6,4,2,6,2.5849625007211556,2.584962500721156

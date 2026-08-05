@@ -1,0 +1,4 @@
+relationship,pearson_correlation,samples
+rounds_to_95 vs diameter,0.9224474713607427,72
+rounds_to_95 vs inverse spectral gap,0.9263271146130099,72
+rounds_to_95 vs log2(nodes),0.23852801205418972,72

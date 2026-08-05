@@ -1,0 +1,11 @@
+symbol_error_probability,channel_model,mean_final_node_accuracy,full_network_success_rate,median_rounds_to_95_percent,median_rounds_to_100_percent,nodes,average_degree,all_nodes_active_each_round,trials,round_limit
+0.2,13 natural projections,1.0,1.0,8.0,10.5,128,2.2,True,24,80
+0.2,3 raw internal trits,1.0,1.0,9.0,12.5,128,2.2,True,24,80
+0.3,13 natural projections,1.0,1.0,8.0,10.5,128,2.2,True,24,80
+0.3,3 raw internal trits,1.0,1.0,10.0,13.5,128,2.2,True,24,80
+0.4,13 natural projections,1.0,1.0,7.5,10.0,128,2.2,True,24,80
+0.4,3 raw internal trits,1.0,1.0,11.0,15.0,128,2.2,True,24,80
+0.5,13 natural projections,1.0,1.0,9.5,12.5,128,2.2,True,24,80
+0.5,3 raw internal trits,1.0,1.0,17.0,26.0,128,2.2,True,24,80
+0.6,13 natural projections,1.0,1.0,11.5,16.0,128,2.2,True,24,80
+0.6,3 raw internal trits,1.0,1.0,28.0,37.5,128,2.2,True,24,80

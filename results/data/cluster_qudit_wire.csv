@@ -1,0 +1,4 @@
+local_states_q,wire_bodies,measured_bodies,possible_measurement_records,worst_corrected_operator_fidelity,worst_operator_identity_error,sampled_explicit_cluster_worst_fidelity,correction_rule_shift,correction_rule_phase
+2,5,4,16,1.0,3.8380246492648457e-16,1.0,(m4-m2) mod q,(m3-m1) mod q
+3,5,4,81,0.9999999999999996,2.2440638006096086e-15,0.9999999999999998,(m4-m2) mod q,(m3-m1) mod q
+6,5,4,1296,0.9999999999999998,8.414050839391112e-15,0.9999999999999998,(m4-m2) mod q,(m3-m1) mod q

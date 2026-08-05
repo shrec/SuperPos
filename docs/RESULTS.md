@@ -1,0 +1,176 @@
+# Results and Interpretation
+
+## Three-state latch
+
+The 16-element cascade converged to its planted ternary pattern, preserved it after coupling removal, and returned every element to zero under a reset landscape. Noise values in this experiment are normalized simulation units.
+
+## Parallel tree
+
+A 511-element binary tree reached the complete planted state in 8 synchronous rounds. At 8,191 elements, ideal dependency depth is 12 rounds versus 8,190 for a chain. The ratio is architectural and assumes bounded per-round physical settling time.
+
+## Recurrent coloring
+
+Across planted 3-colorable graphs:
+
+- soft projection, 100% active: 63.3% complete success at 96 nodes;
+- hard ternary, 100% active: 0% due to synchronous oscillation;
+- hard ternary, 75% active: 78.3%, but with lower occupancy and slower successful convergence.
+
+The basic three-vector geometry is an affine re-encoding of the 3-state Potts model. The observed difference comes from continuous channel occupancy, damping, and update dynamics—not from three fixed vectors alone.
+
+## Rich body code
+
+For `[13,3,9]_3`, every pair of body configurations differs in exactly 9 projections. At 20% independent channel error, the recorded nearest-codeword body recovery was about 95.5%, versus 51.2% for reading three raw trits without redundancy.
+
+A 64-body representation exposes 832 port values from 192 internal trits. Treating all ports as independent scalars requires 640 additional independent consistency relations to recover the same valid-state manifold.
+
+## Affine recurrent network
+
+The network used:
+
+- 128 bodies;
+- 27 states per body;
+- average graph degree 2.2;
+- one anchor;
+- all bodies active every round;
+- cyclic affine GF(3) relations.
+
+At 60% symbol error, the recorded median rounds to 95% correct bodies were:
+
+- 13 projection code: 11.5 rounds;
+- 3 raw trits: 28 rounds.
+
+Both eventually recovered in the tested probabilistic model because cyclic paths repeatedly reinforce weak information. The projection code improved information quality per path and therefore settling latency.
+
+## What is proved at model level
+
+- correlated projection fan-out can be expressed rigorously;
+- full spatial occupancy can reduce dependency depth;
+- continuous recurrent dynamics can suppress hard synchronous oscillation;
+- rich body projections can form an error-correcting code;
+- body geometry can replace explicit consistency constraints in the representation;
+- cyclic recurrent coupling can combine noisy paths into consensus.
+
+## What remains unproved
+
+- a fabricable body with 13 sufficiently independent ports;
+- constant-time fan-out as port count grows;
+- favorable energy after sensor, routing and reset overhead;
+- robustness under realistic correlated noise and fabrication mismatch;
+- superiority against optimized digital, analog, Ising, reservoir, or coding hardware;
+- any quantum computational advantage.
+
+
+## Sparse observability and readout
+
+For connected affine networks with known bijective, cycle-consistent edge
+maps, one measured anchor state reconstructed every body exactly in all tested
+64–512 body graphs.
+
+At 128 bodies:
+
+- physical projection ports exposed by the bodies: 1,664;
+- independent basis channels if every body is digitized: 384;
+- channels required for exact one-anchor reconstruction: 3;
+- reduction versus digitizing all projection ports: 554.7×.
+
+This corrects an important architectural overestimate: the 13 ports are
+coupling surfaces, not mandatory ADC channels.
+
+Coherent valid-state faults remain invisible to local body decoding, but they
+violate relations to healthy neighbours. In a 128-body degree-4 graph with
+four faulty bodies, monitoring 10% of edges detected at least one fault in
+81.7% of 300 trials; at degree 6 the corresponding result was 93.0%.
+
+The exact reconstruction result only applies when the relative maps are known,
+bijective and satisfied. General constraint/optimization networks may require
+selected output readout because one anchor does not necessarily identify the
+chosen global solution.
+
+
+## Correlated body faults and topology
+
+The `[13,3,9]_3` projection code corrects independent port corruption but
+cannot locally detect a coherent whole-body shift, because that shift produces
+another valid codeword. Cyclic affine constraints provide the missing
+network-level redundancy.
+
+At 128 bodies with 60% independent symbol error and 40% per-round coherent
+body-error probability:
+
+- average degree 2.2: projection steady-state accuracy 70.8%;
+- average degree 4: projection steady-state accuracy 94.8%;
+- average degree 6: projection steady-state accuracy 98.9%;
+- degree-6 raw three-trit baseline: 79.8%.
+
+Across 72 successful zero-coherent-noise samples, rounds to 95% accuracy had
+Pearson correlation 0.922 with graph diameter and 0.926 with inverse spectral
+gap, but only 0.239 with `log2(nodes)`. In this model, topology quality is a
+stronger latency predictor than body count alone.
+
+## Binary cube body
+
+A three-axis binary cube was expanded into 6 face literals, 12 pairwise edge
+minterms and 8 complete corner minterms. The resulting nonlinear binary code
+has parameters `(26, 8, 8)`: 26 ports, eight complete states and minimum
+Hamming distance 8. It guarantees correction of three arbitrary flipped ports.
+
+Exact structural results:
+
+- every state activates 3 faces, 3 edges and 1 corner;
+- underlying bit Hamming distances 1, 2 and 3 map to feature distances 8, 12
+  and 14;
+- the eight corner ports realize all 256 three-input Boolean functions by
+  subset selection and OR;
+- exactly eight minimal three-sensor readout sets exist, each choosing one face
+  from every opposite pair;
+- removing an entire nine-port face region still leaves all eight states
+  distinguishable with residual minimum distance 4;
+- the 24 proper cube rotations provide spatial routing/permutation states.
+
+At 20% independent port error, complete body recovery was 89.84% for the full
+cube feature code, versus 51.55% for raw three-bit readout. A purpose-built
+26-channel repetition code reached 92.73%, showing that the cube code is not an
+optimal pure storage code. Its value is multifunctionality: the same ports also
+embody literals, pair minterms, complete minterms, routing and physical coupling.
+
+In the 128-body average-degree-2.2 recurrent network at 45% port error, the
+full cube feature model reached 100% steady-state accuracy in all 10 recorded
+trials and a median 56.5 rounds to 95%. The raw three-bit model had 46.2%
+steady-state accuracy and never reached 95% within 80 rounds.
+
+
+## Six-face die body
+
+A standard labelled die exposes six face values simultaneously while its full
+spatial configuration lies in the 24-element proper cube-rotation group. The
+24 six-direction readout vectors have minimum Hamming distance 4, so the full
+six-face readout guarantees correction of one arbitrary face-label error. Two
+adjacent directional sensors uniquely determine the complete orientation; one
+directional sensor leaves four rotations unresolved. In connected networks
+with known bijective relative rotations, a two-sensor anchor reconstructs all
+die orientations exactly, while extra graph cycles act as consistency checks.
+The orientation algebra is non-commutative, making ordered rotations a richer
+routing primitive than a scalar six-state variable.
+
+## Multi-domain specialized solvers
+
+See `results/reports/multidomain_solver_report.md`. One local projection/factor
+runtime was specialized for graph coloring, MaxCut, assignment, Latin squares,
+molecular valence and associative pattern completion. All recorded trials in
+the final suite met their task-specific success criteria.
+
+## Native backend
+
+See `results/reports/native_backend_benchmark.md`. The C++17 pairwise backend
+measured 87.9× to 221.6× faster than the vectorized Python harness on the
+current machine. These are environment-specific measurements, not universal
+hardware claims.
+
+## Separated CHSH audit
+
+Experiment 19 turns the qubit-boundary question into a separated CHSH audit. The strictly local rows - shared hidden phase, shared randomness, zero-trit communication, and mode-correlated classical fields - are local hidden-variable carriers. Their maximal CHSH value is $2$ within numerical tolerance.
+
+The joint-mode amplitude state reproduces $2\sqrt{2} \approx 2.828427124746$, matching the entanglement-boundary algebra from experiment 11. Bounded classical communication is listed separately: one trit is enough to transmit a binary setting and reach the algebraic value $4$, but that is not a separated Bell model.
+
+Boundary result: projection/phase fan-out by itself hosts qubit algebra, not a physical qubit. To exceed $2$ while measurements remain separated and settings are not exchanged, the roadmap requires a nonclassical carrier state shared across the separated bodies.

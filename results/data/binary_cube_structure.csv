@@ -1,0 +1,7 @@
+representation,channels,codewords,minimum_distance,guaranteed_correctable_bit_flips,minimum_active_ports,maximum_active_ports
+raw,3,8,1,0,0,3
+faces,6,8,2,0,3,3
+edges,12,8,4,1,3,3
+corners,8,8,2,0,1,1
+full,26,8,8,3,7,7
+repetition26,26,8,8,3,0,26

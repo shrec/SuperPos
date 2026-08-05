@@ -1,0 +1,20 @@
+{
+  "servers": {
+    "AIWorkHub": {
+      "command": "py",
+      "args": [
+        "-3",
+        "-m",
+        "aiworkhub.server"
+      ],
+      "env": {
+        "PYTHONPATH": "c:\\Users\\shrek\\AppData\\Roaming\\Code\\User\\globalStorage\\ivanechkheidze.aiworkhub\\runtime\\generations\\0.8.81-7d029ab29bfbe34d\\runtime",
+        "AIWORKHUB_REPO": "D:\\Dev\\SuperPos",
+        "AIWORKHUB_REPO_ROOT": "D:\\Dev\\SuperPos",
+        "AIWORKHUB_ALLOW_WRITES": "1",
+        "AIWORKHUB_ALLOW_LAUNCH": "1"
+      },
+      "type": "stdio"
+    }
+  }
+}

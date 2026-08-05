@@ -1,0 +1,5 @@
+dice,simultaneous_physical_face_outputs,unconstrained_orientation_configurations_log2,relative_constraints_leave_global_orientations,one_face_anchor_remaining_orientations,two_adjacent_face_anchor_remaining_orientations,minimal_external_anchor_sensors,readout_reduction_vs_all_faces,undirected_relational_couplers,independent_cycle_checks,reconstruction_accuracy
+16,96,73.3594000115385,24,4,1,2,48.0,32,17,1.0
+64,384,293.437600046154,24,4,1,2,192.0,128,65,1.0
+128,768,586.875200092308,24,4,1,2,384.0,256,129,1.0
+512,3072,2347.500800369232,24,4,1,2,1536.0,1024,513,1.0

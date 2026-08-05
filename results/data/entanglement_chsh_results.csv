@@ -1,0 +1,6 @@
+model,chsh_value,method,bound,exceeds_local_bound
+independent product amplitudes,2.0,exact maximum over settings,2.0,False
+explicit local shared-phase hidden state,2.0,"sampled, n=400000",2.0,False
+local deterministic strategies,2.0,exhaustive over 16 strategies,2.0,False
+nonseparable joint-mode amplitudes,2.8284271247461903,exact maximum over settings,2.0,True
+"after Hadamard on body B, standard angles",2.82842712474619,"fixed settings 0, pi/2, pi/4, -pi/4",2.0,True

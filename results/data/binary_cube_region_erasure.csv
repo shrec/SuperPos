@@ -1,0 +1,7 @@
+axis,face_value,removed_ports,surviving_ports,distinct_states_after_erasure,remaining_minimum_distance
+0,0,9,17,8,4
+0,1,9,17,8,4
+1,0,9,17,8,4
+1,1,9,17,8,4
+2,0,9,17,8,4
+2,1,9,17,8,4
