@@ -174,3 +174,23 @@ Experiment 19 turns the qubit-boundary question into a separated CHSH audit. The
 The joint-mode amplitude state reproduces $2\sqrt{2} \approx 2.828427124746$, matching the entanglement-boundary algebra from experiment 11. Bounded classical communication is listed separately: one trit is enough to transmit a binary setting and reach the algebraic value $4$, but that is not a separated Bell model.
 
 Boundary result: projection/phase fan-out by itself hosts qubit algebra, not a physical qubit. To exceed $2$ while measurements remain separated and settings are not exchanged, the roadmap requires a nonclassical carrier state shared across the separated bodies.
+
+## Linguistic-slice disambiguation (bridge toward BitNN v2)
+
+Experiment 20 models typed-graph sense disambiguation: planted senses on a
+sparse cyclic graph, agreement factors with decoy-compatible pairs, noisy
+unary evidence. Twelve paired instances per noise level, 96 nodes, q=4.
+
+Decisive finding: every soft global inference method beats one-pass
+deterministic navigation by a wide margin — projection over greedy
+navigation is +13.2 pp at 30% evidence error and +25.4 pp at 50%
+(95% CIs excluding zero). The value of adding a relaxation layer on top of
+strongest-local-signal routing is unambiguous on this family.
+
+Between soft methods the comparison is statistically unresolved: projection
+vs loopy min-sum BP and vs multi-start ICM confidence intervals cross zero
+at both noise levels, and at the fixed structural budgets used here BP and
+ICM reached that quality in less wall time. The pattern-completion
+advantage did not automatically transfer to this sparse decoy-agreement
+family; which solver wins on a real BitNN slice remains an open, directly
+testable question — the harness accepts a real typed-graph slice unchanged.
