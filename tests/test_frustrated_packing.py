@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from nspc.baselines import loopy_min_sum, loopy_min_sum_tuned
 from nspc.factor_solver import total_energy
 from nspc.fast_solver import solve_factor_model_fast
 
@@ -42,3 +43,12 @@ def test_solver_leaves_residual_energy_under_frustration() -> None:
     result = solve_factor_model_fast(model, rounds=80, restarts=4, seed=1)
     # genuine frustration: no clash-free packing, so reached energy is positive
     assert total_energy(model, result.states) > 0.0
+
+
+def test_tuned_bp_is_no_worse_than_default_damping() -> None:
+    # tuned BP takes the best over a damping grid that includes 0.5, so it can
+    # never reach worse energy than the single-damping baseline it contains.
+    model = module.frustrated_instance(50, 4, 2, 100, 0.5, 4)
+    default_states, _ = loopy_min_sum(model, iterations=30, damping=0.5)
+    tuned_states, _ = loopy_min_sum_tuned(model, iterations=30, dampings=(0.3, 0.5, 0.7))
+    assert total_energy(model, tuned_states) <= total_energy(model, default_states) + 1e-9

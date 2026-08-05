@@ -81,6 +81,30 @@ def loopy_min_sum(
     return states, time.perf_counter() - start
 
 
+def loopy_min_sum_tuned(
+    model: FactorModel,
+    *,
+    iterations: int,
+    dampings: tuple[float, ...] = (0.1, 0.3, 0.5, 0.7, 0.9),
+) -> tuple[np.ndarray, float]:
+    """A generously-tuned BP baseline: best energy over a damping grid.
+
+    The wall time is the TOTAL over the grid, so tuning is charged as real
+    cost — at a matched wall-clock budget this BP gets fewer effective
+    iterations, which is the fair way to give it its best shot.
+    """
+    start = time.perf_counter()
+    best_states: np.ndarray | None = None
+    best_energy = math.inf
+    for damping in dampings:
+        states, _ = loopy_min_sum(model, iterations=iterations, damping=damping)
+        energy = total_energy(model, states)
+        if energy < best_energy:
+            best_energy, best_states = energy, states
+    assert best_states is not None
+    return best_states, time.perf_counter() - start
+
+
 def multi_start_icm(
     model: FactorModel,
     *,
