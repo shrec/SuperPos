@@ -229,3 +229,31 @@ requires (a) genuinely frustrated instances with no clash-free native, and
 (b) real PDB packing benchmarks against a field baseline (SCWRL/BP, dead-end
 elimination). Neither is claimed here; the measured, transferable result so far
 is the density advantage, not a quality win.
+
+### Projection optimization — the real latency picture
+
+Before comparing latency verdicts, the projection solver was optimized per
+`sdk/DEVELOPMENT_RULES.md`: temperature/noise schedules hoisted to precomputed
+arrays, all per-round buffers preallocated and reused (zero hot-path
+allocation), the slow `np.add.at` scatter replaced by `np.bincount`, and total
+energy vectorized. The optimized solver (`src/nspc/fast_solver.py`) preserves
+the reference RNG stream, so it is numerically equivalent — it passes the
+nspc-core `verify_backend` conformance gate and, on the packing benchmark,
+reproduced the reference energy with a maximum gap of `0.00e+00`.
+
+Measured on the packing instances (`sdk/benchmarks/bench_projection_opt.py`,
+8 trials, 80 residues, q=4, 50% self-energy error):
+
+| method | native accuracy | median time | working set |
+|---|---:|---:|---:|
+| projection (reference) | 100% | 510.9 ms | 5.0 KiB |
+| projection (optimized) | 100% | 125.4 ms | 5.0 KiB |
+| loopy BP | 100% | 19.3 ms | 37.1 KiB |
+| multi-start ICM | 100% | 42.8 ms | 0.6 KiB |
+
+Optimization gave a **4.1× latency reduction at identical quality**. The honest
+cross-method reading stands: after optimization, projection is still latency-
+behind BP and ICM in pure Python, while holding a 7.4× working-set advantage
+over BP. Closing the remaining latency gap is a native-backend task (the C++
+kernel measured 88–222× over the Python kernel elsewhere), not an algorithmic
+one — and it must reproduce this same quality through the same conformance gate.
