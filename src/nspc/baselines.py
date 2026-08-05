@@ -139,6 +139,37 @@ def multi_start_icm(
     return best_states, time.perf_counter() - start
 
 
+def projection_tuned(
+    model: FactorModel,
+    *,
+    rounds: int,
+    restarts: int,
+    seed: int,
+    dampings: tuple[float, ...] = (0.2, 0.4, 0.6, 0.8),
+) -> tuple[np.ndarray, float]:
+    """Damping-tuned projection: best energy over a damping grid.
+
+    Symmetric with :func:`loopy_min_sum_tuned` — the tuning cost is charged
+    into the returned wall time, so a tuned-vs-tuned comparison is fair. This
+    exists because earlier benchmarks gave BP a damping grid while the
+    projection solver was pinned to the conventional 0.4, which experiment 28
+    showed is not its best value.
+    """
+    from .fast_solver import solve_factor_model_fast
+
+    start = time.perf_counter()
+    best_states: np.ndarray | None = None
+    best_energy = math.inf
+    for damping in dampings:
+        result = solve_factor_model_fast(
+            model, rounds=rounds, restarts=restarts, damping=damping, seed=seed
+        )
+        if result.energy < best_energy:
+            best_energy, best_states = result.energy, result.states
+    assert best_states is not None
+    return best_states, time.perf_counter() - start
+
+
 def simulated_annealing(
     model: FactorModel,
     *,

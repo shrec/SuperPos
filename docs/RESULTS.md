@@ -574,3 +574,62 @@ table); and the permutation fast path removes the q² cost that would otherwise
 make a 60-state body expensive. The group structure is not only a coding
 property of the body — it is a solver optimization, and the *same* optimization
 in hardware, where a permutation is routing rather than arithmetic.
+
+## Spectral damping: a failed derivation that exposed a real benchmark flaw
+
+The damping factor had been 0.4 by convention since the first experiment.
+Experiment 28 tried to *derive* it from the Laplace/z-transform family: one
+relaxation round, linearized around a fixed point, has per-eigenvalue pole
+`z(mu) = (1-d) + d*mu`, so stability requires `d < 2 / (1 - mu_min)` where
+`mu_min` is the most negative linearized response — the mode that makes
+undamped synchronous updates oscillate (experiment 03) and loopy BP plateau on
+frustrated graphs (experiments 22–23).
+
+**The derivation failed, and is reported as such.** The rule produced d ≈ 0.29,
+and measured against a damping sweep on 16 frustrated instances (q=8) it was
+*worse* than the convention:
+
+| damping | 0.1 | 0.2 | **0.4** | 0.6 | **0.8** | 1.0 | derived (0.29) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mean energy | 21.10 | 19.42 | 18.35 | 17.80 | **17.08** | 19.78 | 19.06 |
+
+Paired: derived vs d=0.4 is **+0.72 [+0.26, +1.17]** — the fixed convention
+wins. The stability bound is real but the constants in the response estimate
+(the q divisor, the safety factor) are not; a correct derivation would need the
+actual Jacobian of the softmax-damped update, not a scaling argument. Recorded
+as a negative result.
+
+Two genuinely useful things came out of it anyway:
+
+1. **The 0.4 convention is suboptimal.** d=0.8 reaches 17.08 against 18.35 — a
+   ~7% quality improvement available for free, and d=1.0 (undamped) is worse
+   again, so there is a real interior optimum. Damping had never been swept.
+
+2. **It exposed an asymmetry in our own benchmarks.** Loopy BP had been given a
+   damping grid (`bp-tuned`, tuning cost charged), while the projection solver
+   was pinned to a single conventional value. The baseline was tuned and our
+   method was not.
+
+### The fairness correction: tuned vs tuned
+
+`sdk/benchmarks/bench_tuned_vs_tuned.py` gives both methods the same treatment
+— best energy over a damping grid with the tuning cost charged into each
+method's own wall-clock — and gives SA and ICM proportionally larger budgets so
+all four sit in one band. Frustrated packing, q=8, 12 identical instances:
+
+| method | mean energy | wall (ms) | CPU (ms) | peak memory |
+|---|---:|---:|---:|---:|
+| **projection-tuned** | **17.68** | 55.0 | 56.2 | **134.7 KiB** |
+| simulated-annealing | 20.02 | 52.7 | 54.7 | 125.3 KiB |
+| multi-start ICM | 21.21 | 48.7 | 51.6 | 131.6 KiB |
+| bp-tuned | 23.84 | 62.9 | 62.5 | 846.8 KiB |
+
+Paired differences (projection-tuned − baseline): vs bp-tuned **−6.16
+[−9.91, −2.41]**; vs SA **−2.34 [−4.08, −0.60]**; vs ICM **−3.53
+[−5.15, −1.92]** — all three CIs exclude zero.
+
+Note what changed: at q=4 with our damping pinned to 0.4, bp-tuned was a
+statistical *tie*. Under symmetric tuning at q=8 it becomes a clear loss for
+BP, at 6.3× more memory. The earlier tie was partly an artifact of tuning only
+one side — which is exactly the kind of flaw a failed theory experiment is
+worth finding.

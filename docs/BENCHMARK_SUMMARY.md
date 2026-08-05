@@ -97,6 +97,27 @@ q² factor cost into q; wall time also improves 1.3–1.6×.
 
 ---
 
+## 4b. Tuned vs tuned (the fairness correction)
+
+`sdk/benchmarks/bench_tuned_vs_tuned.py` → `results/data/tuned_vs_tuned.csv`.
+Frustrated packing, q=8, 12 identical instances. Both projection and BP take
+the best over a damping grid with tuning cost charged; SA and ICM get
+proportionally larger budgets.
+
+| method | mean energy | wall (ms) | CPU (ms) | peak memory | paired vs projection |
+|---|---:|---:|---:|---:|:--|
+| **projection-tuned** | **17.68** | 55.0 | 56.2 | **134.7 KiB** | — |
+| simulated-annealing | 20.02 | 52.7 | 54.7 | 125.3 KiB | −2.34 [−4.08, −0.60] **win** |
+| multi-start ICM | 21.21 | 48.7 | 51.6 | 131.6 KiB | −3.53 [−5.15, −1.92] **win** |
+| bp-tuned | 23.84 | 62.9 | 62.5 | 846.8 KiB | −6.16 [−9.91, −2.41] **win** |
+
+Earlier benchmarks tuned BP's damping but pinned ours to the conventional 0.4;
+under symmetric tuning the previous bp-tuned *tie* becomes a clear win, at 6.3×
+less memory. Damping had never been swept for our own solver — experiment 28
+found 0.4 is not its best value (0.8 reaches 17.08 vs 18.35).
+
+---
+
 ## 5. Where this method loses
 
 | problem class | winner | measured |
@@ -106,6 +127,7 @@ q² factor cost into q; wall time also improves 1.3–1.6×.
 | Graph coloring | **DSATUR** | earlier suite |
 | Linear assignment | **Hungarian** (exact) | earlier suite |
 | Weighted Max-8-Cut | unresolved vs ICM | earlier suite |
+| Spectrally-derived damping rule | plain damping sweep wins | experiment 28: derived d=0.29 loses to fixed 0.4 by +0.72 [+0.26, +1.17]; the z-domain bound is right, its constants are not |
 | Satisfiable (non-frustrated) packing | all soft methods tie | `experiments/21` — every method reaches 100%; only greedy loses |
 
 ---
