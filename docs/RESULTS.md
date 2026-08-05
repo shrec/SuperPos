@@ -321,40 +321,43 @@ elimination).
 Experiment 23 removes the two experiment-22 caveats together: it sweeps clash
 probability over 0.2–0.8 and adds `bp-tuned`, a generously-tuned BP that takes
 the best energy over a damping grid (0.1–0.9) with the tuning cost charged into
-its wall-clock. Six paired instances per level, single thread, budgets
-calibrated to ~11–12 ms (the actual per-method medians are reported so the
-matching is auditable; the tuned BP and ICM in fact received somewhat *more*
-wall-clock at some levels, which is conservative for projection).
+its wall-clock. 24 paired instances per level, single thread, budgets
+calibrated to ~11 ms (per-method medians reported so the matching is auditable;
+`bp-tuned` in fact received somewhat *more* wall-clock — ~13–16 ms — which is
+conservative for projection).
 
 Mean reached energy (lower better) — projection is lowest at **every**
 frustration level:
 
 | clash prob | projection | bp-default | bp-tuned | icm |
 |---:|---:|---:|---:|---:|
-| 0.20 | −3.33 | −2.96 | −2.09 | −2.32 |
-| 0.35 | 10.50 | 17.69 | 12.50 | 14.44 |
-| 0.50 | 41.48 | 47.35 | 45.84 | 44.99 |
-| 0.65 | 83.01 | 94.78 | 86.03 | 84.77 |
-| 0.80 | 133.26 | 137.93 | 134.76 | 137.76 |
+| 0.20 | −3.11 | −1.47 | −2.39 | −2.23 |
+| 0.35 | 11.90 | 19.76 | 16.00 | 16.42 |
+| 0.50 | 42.47 | 47.06 | 46.30 | 46.58 |
+| 0.65 | 83.45 | 91.08 | 86.66 | 86.73 |
+| 0.80 | 134.83 | 138.64 | 135.81 | 138.65 |
 
 Paired 95%-CI verdicts (win = CI excludes zero in projection's favour at
-matched wall-clock):
+matched wall-clock). With 24 instances the wide-CI ties from the six-instance
+run resolved, almost all toward projection:
 
-- vs `bp-default`: **2/5 wins**, 3/5 ties — projection is better-or-tied at
-  every level and wins clearly at high frustration (0.65, 0.80);
-- vs `bp-tuned` (the strong baseline): **2/5 wins** (low frustration 0.20,
-  0.35), 3/5 ties — a properly-tuned BP closes the mid/high-frustration gap to
-  statistical ties, though projection keeps the lower point estimate and often
-  used less wall-clock;
-- vs `icm`: **4/5 wins** — projection beats multi-start ICM at matched
-  wall-clock across the range (tie only at 0.65).
+- vs `bp-default`: **5/5 wins** — projection reaches lower energy at every
+  frustration level;
+- vs `bp-tuned` (the strong baseline): **3/5 wins** at the interesting
+  mid-frustration range (0.35, 0.50, 0.65), 2/5 ties at the extremes (0.20 CI
+  [−1.48, +0.04]; 0.80 CI [−2.14, +0.18]) — and `bp-tuned` was given more
+  wall-clock, so these wins are conservative;
+- vs `icm`: **5/5 wins** — projection beats multi-start ICM at matched
+  wall-clock across the whole range.
 
-Honest conclusion: the durable, defensible claim is **not** "projection
-dominates BP." It is that projection reaches the lowest mean energy at every
-frustration level, robustly beats ICM at equal wall-clock, and is
-at-least-competitive with a strongly-tuned BP (winning at low frustration,
-tying at mid/high with a favourable point estimate) — all while holding the
-7.4× working-set advantage. Several ties have projection-favouring point
-estimates with wide CIs from only six instances; more instances would tighten
-them. The next honest step is real PDB packing against SCWRL / dead-end
-elimination, plus more instances to resolve the ties.
+Honest conclusion, now on firmer ground: projection reaches the **lowest mean
+energy at every frustration level**, beats both default BP and multi-start ICM
+**5/5** at matched wall-clock, and beats even a **damping-tuned BP 3/5** (across
+the mid-frustration range, while ICM/tuned-BP received equal-or-more time),
+tying only at the frustration extremes — all while holding the 7.4× working-set
+advantage. The stress test (tuned BP + sweep + 24 instances) did not overturn
+the experiment-22 quality win; it sharpened and largely confirmed it, with the
+overclaim ("dominates BP") replaced by a precise, defended statement. The
+remaining honest step is real PDB packing against a field baseline (SCWRL /
+dead-end elimination) before packing is promoted from probe to claimed SDK
+domain.
