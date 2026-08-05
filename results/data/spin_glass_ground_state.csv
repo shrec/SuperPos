@@ -1,0 +1,13 @@
+side,spins,method,mean_energy,median_time_ms,working_set_bytes
+8,64,projection,-86.0000,53.5194,2048
+8,64,simulated-annealing,-86.5000,27.9223,512
+8,64,bp-tuned,4.5000,21.5340,9216
+8,64,icm,-81.5000,31.4939,512
+12,144,projection,-193.7500,70.1574,4608
+12,144,simulated-annealing,-198.7500,60.2274,1152
+12,144,bp-tuned,9.2500,42.8566,20736
+12,144,icm,-179.7500,79.5957,1152
+16,256,projection,-340.2500,96.2262,8192
+16,256,simulated-annealing,-351.7500,106.6557,2048
+16,256,bp-tuned,15.7500,78.5763,36864
+16,256,icm,-311.7500,156.6670,2048

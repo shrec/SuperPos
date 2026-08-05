@@ -57,6 +57,28 @@ working-set measurements across experiments 18 and 20; verdict framework in
 Use cases: on-device recovery/inference, multi-tenant server concurrency,
 anytime/early-response inference under a fixed RAM ceiling.
 
+### 4. The q crossover — the sharpest domain rule we have
+
+Measured (`sdk/benchmarks/bench_q_sweep.py`, one class, only q varied, all
+costs measured): the projection solver **loses to simulated annealing at q=2
+and q=3, and wins from q=4 upward with a margin that grows monotonically**
+(at q=16 its reached energy is 3.7x lower than SA's). Mechanism: single-flip
+local search proposes one of q-1 alternatives per move, while projection
+evaluates all q simultaneously in one soft update.
+
+This is the operative admission rule for new domains:
+
+- **q >= 4 frustrated constraint problems → our territory** (rotamer packing,
+  sense/label disambiguation, multi-way assignment under noise, q-state
+  lattice configuration).
+- **q = 2 binary/Ising problems → not our territory.** Simulated annealing and
+  its descendants win; see the Edwards-Anderson result in `docs/RESULTS.md`.
+
+Cost of larger q (measured, projection, q=2 to q=16): wall 2.03x, CPU 1.89x,
+peak memory 4.66x — roughly linear in memory, sub-linear in time, while the
+quality advantage grows. There is no q-independent optimal q: q is set by how
+many alternatives the task has.
+
 ## Non-targets (do not claim)
 
 | Domain | Reason (measured) |
@@ -64,6 +86,7 @@ anytime/early-response inference under a fixed RAM ceiling.
 | Graph coloring | DSATUR dominates; projection loses |
 | Linear assignment | Hungarian is exact and faster |
 | Weighted Max-8-Cut | statistically unresolved vs multi-start ICM |
+| Binary (q=2) Ising / spin-glass ground states | simulated annealing wins at every lattice size tested (experiment 26); below the q crossover |
 | Exact modular / EC arithmetic (secp256k1) | no soft energy landscape; different accelerator kind entirely |
 
 These remain in the research suite (`experiments/`, `src/nspc/specialized_tasks.py`)

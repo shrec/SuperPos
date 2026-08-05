@@ -1,0 +1,5 @@
+method,mean_energy,median_wall_ms,median_cpu_ms,median_peak_bytes
+projection,42.4768,11.8308,12.5000,76844.0
+simulated-annealing,44.2169,16.5047,17.7827,127856.0
+bp-tuned,42.5683,16.2739,16.6667,385944.0
+icm,46.1246,13.1550,13.8889,134824.0

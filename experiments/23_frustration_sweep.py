@@ -41,6 +41,7 @@ from nspc.baselines import (
     loopy_min_sum_tuned,
     multi_start_icm,
     paired_interval,
+    simulated_annealing,
 )
 from nspc.factor_solver import total_energy
 from nspc.fast_solver import solve_factor_model_fast
@@ -65,6 +66,7 @@ def _median_time(run, repeats: int) -> float:
 # Budgets calibrated (from experiment 22) to land near ~11-12 ms wall-clock.
 METHODS = {
     "projection": lambda m: solve_factor_model_fast(m, rounds=20, restarts=4, seed=1),
+    "simulated-annealing": lambda m: simulated_annealing(m, sweeps=25, restarts=2, seed=1)[0],
     "bp-default": lambda m: loopy_min_sum(m, iterations=40, damping=0.5)[0],
     "bp-tuned": lambda m: loopy_min_sum_tuned(m, iterations=12)[0],
     "icm": lambda m: multi_start_icm(m, restarts=4, max_sweeps=40, seed=1)[0],
@@ -123,14 +125,14 @@ def main() -> None:
         "",
         "## Mean reached energy by clash probability (lower better)",
         "",
-        "| clash prob | projection | bp-default | bp-tuned | icm |",
-        "| ---: | ---: | ---: | ---: | ---: |",
+        "| clash prob | projection | simulated-annealing | bp-default | bp-tuned | icm |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for cp in clash_probs:
         means = {n: statistics.mean(energy[cp][n]) for n in names}
         lines.append(
-            f"| {cp:.2f} | {means['projection']:.2f} | {means['bp-default']:.2f} | "
-            f"{means['bp-tuned']:.2f} | {means['icm']:.2f} |"
+            f"| {cp:.2f} | {means['projection']:.2f} | {means['simulated-annealing']:.2f} | "
+            f"{means['bp-default']:.2f} | {means['bp-tuned']:.2f} | {means['icm']:.2f} |"
         )
         for n in names:
             rows.append((cp, n, means[n], times[cp][n]))
@@ -139,28 +141,28 @@ def main() -> None:
         "",
         "## Median wall-clock by method (ms) — confirms fair matching",
         "",
-        "| clash prob | projection | bp-default | bp-tuned | icm |",
-        "| ---: | ---: | ---: | ---: | ---: |",
+        "| clash prob | projection | simulated-annealing | bp-default | bp-tuned | icm |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for cp in clash_probs:
         t = times[cp]
         lines.append(
-            f"| {cp:.2f} | {t['projection']:.1f} | {t['bp-default']:.1f} | "
-            f"{t['bp-tuned']:.1f} | {t['icm']:.1f} |"
+            f"| {cp:.2f} | {t['projection']:.1f} | {t['simulated-annealing']:.1f} | "
+            f"{t['bp-default']:.1f} | {t['bp-tuned']:.1f} | {t['icm']:.1f} |"
         )
 
     lines += [
         "",
         "## Paired energy differences (projection minus baseline; negative = projection better)",
         "",
-        "| clash prob | vs bp-default | vs bp-tuned | vs icm |",
-        "| ---: | ---: | ---: | ---: |",
+        "| clash prob | vs simulated-annealing | vs bp-default | vs bp-tuned | vs icm |",
+        "| ---: | ---: | ---: | ---: | ---: |",
     ]
-    verdicts = {"bp-default": [], "bp-tuned": [], "icm": []}
+    verdicts = {"simulated-annealing": [], "bp-default": [], "bp-tuned": [], "icm": []}
     for cp in clash_probs:
         proj = np.asarray(energy[cp]["projection"])
         cells = []
-        for base in ("bp-default", "bp-tuned", "icm"):
+        for base in ("simulated-annealing", "bp-default", "bp-tuned", "icm"):
             diff = proj - np.asarray(energy[cp][base])
             mean, low, high = paired_interval(diff)
             tag = "win" if high < 0 else ("loss" if low > 0 else "tie")
@@ -176,6 +178,7 @@ def main() -> None:
         "",
         "## Honest reading",
         "",
+        f"- {summary('simulated-annealing')} (canonical frustrated-optimization baseline)",
         f"- {summary('bp-default')}",
         f"- {summary('bp-tuned')} (this is the strong, damping-tuned BP)",
         f"- {summary('icm')}",
@@ -202,7 +205,7 @@ def main() -> None:
     report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     fig, ax = plt.subplots(figsize=(7.5, 5))
-    for name, marker in (("projection", "o"), ("bp-default", "s"), ("bp-tuned", "D"), ("icm", "^")):
+    for name, marker in (("projection", "o"), ("simulated-annealing", "P"), ("bp-default", "s"), ("bp-tuned", "D"), ("icm", "^")):
         ys = [statistics.mean(energy[cp][name]) for cp in clash_probs]
         ax.plot(clash_probs, ys, marker=marker, label=name)
     ax.set_xlabel("clash probability (frustration)")

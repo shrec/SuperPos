@@ -139,6 +139,60 @@ def multi_start_icm(
     return best_states, time.perf_counter() - start
 
 
+def simulated_annealing(
+    model: FactorModel,
+    *,
+    sweeps: int,
+    restarts: int,
+    seed: int,
+    start_temperature: float = 2.0,
+    end_temperature: float = 0.02,
+) -> tuple[np.ndarray, float]:
+    """Single-site Metropolis annealing — the canonical spin-glass baseline.
+
+    Uses incremental delta-energy over precomputed neighbor lists (invariant
+    hoisting, no hot-path allocation), geometric temperature schedule, and
+    multi-restart. This is the standard method the physics literature compares
+    discrete optimizers against, so it belongs in every benchmark here.
+    """
+    start = time.perf_counter()
+    rng = np.random.default_rng(seed)
+    neighbors = _pairwise_neighbors(model)
+    n, q = model.variable_count, model.local_states
+    unary = model.unary_energy
+    temperatures = start_temperature * (
+        end_temperature / start_temperature
+    ) ** (np.arange(sweeps) / max(sweeps - 1, 1))
+
+    best_states: np.ndarray | None = None
+    best_energy = math.inf
+    for _ in range(restarts):
+        states = rng.integers(0, q, size=n)
+        energy = total_energy(model, states)
+        for sweep in range(sweeps):
+            temperature = temperatures[sweep]
+            order = rng.permutation(n)
+            proposals = rng.integers(0, q - 1, size=n)
+            accept_noise = rng.random(n)
+            for step, node in enumerate(order):
+                current = states[node]
+                proposed = proposals[step]
+                if proposed >= current:
+                    proposed += 1  # uniform over the other q-1 states
+                delta = unary[node, proposed] - unary[node, current]
+                for other, table in neighbors[node]:
+                    delta += table[proposed, states[other]] - table[current, states[other]]
+                if delta <= 0.0 or accept_noise[step] < math.exp(-delta / temperature):
+                    states[node] = proposed
+                    energy += delta
+        energy = total_energy(model, states)
+        if energy < best_energy:
+            best_energy, best_states = energy, states.copy()
+
+    assert best_states is not None
+    return best_states, time.perf_counter() - start
+
+
 def greedy_assign(model: FactorModel) -> tuple[np.ndarray, float]:
     """One-pass deterministic assignment by strongest local evidence."""
     start = time.perf_counter()

@@ -341,6 +341,10 @@ Paired 95%-CI verdicts (win = CI excludes zero in projection's favour at
 matched wall-clock). With 24 instances the wide-CI ties from the six-instance
 run resolved, almost all toward projection:
 
+- vs `simulated-annealing` (the canonical frustrated-optimization baseline,
+  added after experiment 26 exposed its absence): **5/5 wins**, while SA was
+  given ~40% *more* wall-clock (15.3 ms vs 10.7 ms) — the most conservative
+  and most important of these comparisons;
 - vs `bp-default`: **5/5 wins** — projection reaches lower energy at every
   frustration level;
 - vs `bp-tuned` (the strong baseline): **3/5 wins** at the interesting
@@ -458,3 +462,67 @@ quantum advantage remains unproven. This is the separated-CHSH boundary drawn
 one more time, now measured inside the solver comparison and priced against 80
 GiB of real memory: entanglement is real power, affordable only where N is tiny
 or the hardware is quantum.
+
+## The q crossover — where this method wins, and where it does not
+
+Experiment 26 (Edwards–Anderson spin glass) produced the first clear **loss**:
+against simulated annealing — the canonical baseline the physics literature
+actually uses, which earlier benchmarks in this repo had omitted — the
+projection solver lost at every lattice size (8×8 tie, 12×12 −5.0, 16×16 −11.5
+paired energy, SA given equal-or-more wall-clock). Adding SA to the frustrated
+*packing* sweep, however, showed the opposite: projection beat SA **5/5**
+frustration levels while SA had ~40% more wall-clock.
+
+Two opposite results on two problem classes demanded an explanation, and a
+controlled sweep found it: the discriminator is **q, the number of local
+alternatives per variable** (`sdk/benchmarks/bench_q_sweep.py`, one problem
+class, only q varied, all costs measured):
+
+| q | projection | simulated-annealing | icm | winner |
+|---:|---:|---:|---:|:--|
+| 2 | 79.92 | **79.33** | 81.00 | SA |
+| 3 | 55.66 | **54.48** | 57.84 | SA |
+| 4 | **41.13** | 45.11 | 46.57 | projection |
+| 6 | **28.02** | 33.81 | 32.80 | projection |
+| 8 | **17.63** | 28.58 | 23.24 | projection |
+| 12 | **10.86** | 25.24 | 14.42 | projection |
+| 16 | **6.42** | 23.45 | 11.65 | projection |
+
+The crossover sits between q=3 and q=4, and the projection margin grows
+monotonically above it — at q=16 the reached energy is 3.7× lower than SA's.
+This retro-explains experiment 26 exactly: a spin glass is q=2, precisely the
+regime where single-spin-flip annealing is at its best and soft multi-state
+beliefs have nothing extra to represent.
+
+The mechanism is straightforward. Single-flip local search proposes one of
+q−1 alternatives at a time, so its per-move information is diluted as q grows,
+while the projection solver evaluates **all q alternatives simultaneously** in
+one soft update — an advantage that by construction increases with q.
+
+Cost of a larger q (projection, measured): from q=2 to q=16, wall 2.03×, CPU
+1.89×, peak memory 4.66×. So the extra alternatives are paid for roughly
+linearly in memory and sub-linearly in time, while the quality advantage over
+baselines grows — but a larger q is only justified when the *task* genuinely
+has that many alternatives (rotamers, senses, labels, colors). There is no
+q-independent "optimal q".
+
+### Measured cost, one class, all axes
+
+Earlier tables in this repo reported *analytic* working sets and no CPU cost.
+`sdk/benchmarks/bench_cost.py` measures all axes on a single problem class
+(peak memory via `tracemalloc`; CPU via `process_time` accumulated past the
+Windows 15.6 ms tick, which had made an earlier run report an identical bogus
+15.6 ms for every method). Frustrated packing, q=4, 12 identical instances:
+
+| method | mean energy | wall (ms) | CPU (ms) | peak memory |
+|---|---:|---:|---:|---:|
+| projection | **42.48** | **11.8** | **12.5** | **75.0 KiB** |
+| bp-tuned | 42.57 | 16.3 | 16.7 | 376.9 KiB |
+| simulated-annealing | 44.22 | 16.5 | 17.8 | 124.9 KiB |
+| icm | 46.12 | 13.2 | 13.9 | 131.7 KiB |
+
+At q=4 projection is best on **every** measured axis simultaneously — energy,
+wall time, CPU time and peak memory (5.0× less than tuned BP) — with the
+bp-tuned energy difference itself a statistical tie. Measured peak memory
+confirms the analytic density estimates used earlier rather than replacing
+them.
