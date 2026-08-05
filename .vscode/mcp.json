@@ -8,7 +8,7 @@
         "aiworkhub.server"
       ],
       "env": {
-        "PYTHONPATH": "c:\\Users\\shrek\\AppData\\Roaming\\Code\\User\\globalStorage\\ivanechkheidze.aiworkhub\\runtime\\generations\\0.8.88-3b4a8fbcb38305bb\\runtime",
+        "PYTHONPATH": "c:\\Users\\shrek\\AppData\\Roaming\\Code\\User\\globalStorage\\ivanechkheidze.aiworkhub\\runtime\\generations\\0.8.99-03888e64d23daa25\\runtime",
         "AIWORKHUB_REPO": "D:\\Dev\\SuperPos",
         "AIWORKHUB_REPO_ROOT": "D:\\Dev\\SuperPos",
         "AIWORKHUB_ALLOW_WRITES": "1",

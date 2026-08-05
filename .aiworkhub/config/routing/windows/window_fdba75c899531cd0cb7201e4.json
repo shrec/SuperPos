@@ -1,8 +1,8 @@
 {
   "schema_id": "aiworkhub.window_route.v1",
   "repo_id": "repo_c88b605833cd4a148229a52607d47546",
-  "window_id": "window_40c620346aa8661c3d6af965",
-  "extension_host_pid": 448460,
+  "window_id": "window_fdba75c899531cd0cb7201e4",
+  "extension_host_pid": 28336,
   "selected_provider": "codex",
   "targets": {
     "codex": {
@@ -10,10 +10,10 @@
       "capability_state": "route_pending",
       "route": {
         "repo_id": "repo_c88b605833cd4a148229a52607d47546",
-        "window_id": "window_40c620346aa8661c3d6af965",
-        "claim_episode": "episode_e6835df2165b902eb63e965f",
+        "window_id": "window_fdba75c899531cd0cb7201e4",
+        "claim_episode": "episode_6747ae561bbed5d5e68a5941",
         "thread_id": "",
-        "session_id": "episode_e6835df2165b902eb63e965f"
+        "session_id": "episode_6747ae561bbed5d5e68a5941"
       },
       "wake": {
         "mode": "direct_api_or_callback_inbox",
@@ -26,8 +26,8 @@
       "capability_state": "callback_required",
       "route": {
         "repo_id": "repo_c88b605833cd4a148229a52607d47546",
-        "window_id": "window_40c620346aa8661c3d6af965",
-        "claim_episode": "episode_e6835df2165b902eb63e965f",
+        "window_id": "window_fdba75c899531cd0cb7201e4",
+        "claim_episode": "episode_6747ae561bbed5d5e68a5941",
         "thread_id": "claude:window_411a283d265f9a7e3516a8a4",
         "session_id": "episode_8ce4e5a0a4e14eee9b2c7ec8"
       },
@@ -38,6 +38,6 @@
       }
     }
   },
-  "updated_at": "2026-08-05T09:11:25.223Z",
-  "lease_expires_at": "2026-08-05T09:26:25.223Z"
+  "updated_at": "2026-08-05T19:18:39.430Z",
+  "lease_expires_at": "2026-08-05T19:33:39.430Z"
 }
