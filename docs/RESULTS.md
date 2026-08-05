@@ -194,3 +194,38 @@ ICM reached that quality in less wall time. The pattern-completion
 advantage did not automatically transfer to this sparse decoy-agreement
 family; which solver wins on a real BitNN slice remains an open, directly
 testable question — the harness accepts a real typed-graph slice unchanged.
+
+## Rotamer packing probe (first scientific-domain probe)
+
+Experiment 21 tests the projection method on side-chain packing, a canonical
+discrete Markov-random-field problem in structural biology where belief
+propagation is an established baseline. Instances are synthetic but
+packing-shaped: a denser-than-tree contact graph, a planted clash-free native
+packing, decoy clash-free pairs, and noisy rotamer self-energies. 12 paired
+trials per noise level, 80 residues, q=4, mean contact degree 6.9.
+
+Two findings, both honest:
+
+1. **Density verdict confirmed and scaling.** At mean degree 6.9 the loopy-BP
+   working set is 7.4× the projection working set; at degree 9.4 (harder
+   regime) it grows to 9.9×. BP holds two directed messages per contact,
+   projection one belief row per residue, so the projection memory advantage
+   over BP widens monotonically with contact density — the opposite of the
+   sparse linguistic-slice family (3×). This is the strongest transferable
+   result: on dense packing graphs projection is BP-quality at an order of
+   magnitude less memory.
+
+2. **Quality tie on satisfiable instances.** Because the planted native is
+   clash-free (globally realizable), projection, BP and ICM all recover it at
+   100% native accuracy at both noise levels; only one-pass greedy loses
+   (−1 to −3 pp, positive energy gap). The three soft methods are quality-tied
+   here and BP/ICM reach it in less wall time. Multi-start ICM is a strong
+   low-memory competitor (0.6 KiB) and must be respected.
+
+The generator is satisfiable by construction, so it measures *recovery* (where
+soft methods tie) rather than *frustrated optimization* (where energy reached
+would differentiate them). Promotion of packing to a claimed SDK domain
+requires (a) genuinely frustrated instances with no clash-free native, and
+(b) real PDB packing benchmarks against a field baseline (SCWRL/BP, dead-end
+elimination). Neither is claimed here; the measured, transferable result so far
+is the density advantage, not a quality win.
