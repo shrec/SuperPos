@@ -172,6 +172,32 @@ three of four Gset graphs.
 
 ---
 
+## 8. The discriminator: heterogeneity, not q
+
+`experiments/30_heterogeneity_sweep.py` → `results/data/heterogeneity_sweep.csv`.
+Real topology (DIMACS `miles500`), fixed q=8, fixed constraint density; only
+the fraction `h` of edges carrying their own table varies.
+
+| h | projection | SA | icm | bp-tuned | verdict vs SA |
+|---:|---:|---:|---:|---:|:--|
+| 0.00 | −3.5 | 5.4 | −2.7 | −3.9 | tie |
+| 0.25 | 179.9 | 198.7 | 193.6 | 181.8 | tie |
+| 0.50 | 405.9 | 423.0 | 422.0 | 416.1 | **win** |
+| 0.75 | 610.9 | 628.6 | 634.7 | 630.0 | **win** |
+| 1.00 | 701.9 | 719.8 | 729.4 | 761.4 | **win** (−17.8; vs icm −27.4; vs bp-tuned −59.5) |
+
+Holding q fixed and varying only heterogeneity flips the verdict from tie to
+decisive win, so **heterogeneity of the pairwise tables is the discriminator**
+and q was its proxy in the synthetic family. This explains section 7: real
+Potts and MaxCut are `h=0` by construction, which is exactly where we tie or
+lose. Corrected domain statement: *frustrated constraint problems whose
+pairwise tables differ from edge to edge* — uniform-penalty models are not our
+family at any q. Still unclaimed: the next requirement is **real heterogeneous
+instances** (PDB rotamer packing with geometric clash tables), not another
+synthetic sweep.
+
+---
+
 ## Standing caveats
 
 - Sections 1-4b use synthetic instances; section 7 is the real-data check and

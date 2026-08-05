@@ -681,3 +681,59 @@ oscillation failure mode at its most extreme.
 **Consequence for claims.** The q-crossover is downgraded from an admission
 rule to a synthetic-family observation with a real-data trend but no real-data
 win. No domain is promoted. `sdk/DOMAINS.md` is updated accordingly.
+
+## Heterogeneity, not q: the discriminator identified
+
+Experiment 30 tests the hypothesis experiment 29 left open, under tight
+control: a **real topology** (DIMACS `miles500`, 128 nodes, 2340 edges),
+**fixed q=8**, **fixed constraint density** (50% of state pairs forbidden on
+every edge at every setting). The only variable is `h`, the fraction of edges
+carrying their *own* independently-drawn table — `h=0` is the uniform-Potts
+extreme (all edges share one table, like the real benchmarks), `h=1` is the
+synthetic-packing extreme (every edge independent).
+
+| h | projection | simulated-annealing | icm | bp-tuned | verdict vs SA |
+|---:|---:|---:|---:|---:|:--|
+| 0.00 | −3.5 | 5.4 | −2.7 | −3.9 | −8.9 [−25.2, +7.4] tie |
+| 0.25 | 179.9 | 198.7 | 193.6 | 181.8 | −18.8 [−40.2, +2.7] tie |
+| 0.50 | 405.9 | 423.0 | 422.0 | 416.1 | **−17.2 [−30.3, −4.0] win** |
+| 0.75 | 610.9 | 628.6 | 634.7 | 630.0 | **−17.7 [−26.1, −9.4] win** |
+| 1.00 | 701.9 | 719.8 | 729.4 | 761.4 | **−17.8 [−23.6, −12.1] win** |
+
+At `h=1` the wins are simultaneous and large: vs SA −17.8, vs ICM −27.4, vs
+bp-tuned −59.5, all CIs excluding zero. At `h=0` there is no win against
+anything — and a small loss to bp-tuned.
+
+**The discriminator is heterogeneity of the pairwise structure, not the state
+count.** The q-crossover measured on synthetic data was q acting as a proxy:
+the generator gave every edge an independent random clash table, so raising q
+also raised how much distinct per-edge structure there was to exploit. Holding
+that structure fixed and varying only q (real Potts, experiment 29) produced
+ties; holding q fixed and varying only heterogeneity (here) flips the verdict
+from tie to decisive win.
+
+This also explains experiment 29 exactly. Real Potts instances are `h=0` by
+construction — one uniform equality penalty on every edge — and that is
+precisely where we measured ties. Real MaxCut is likewise structurally uniform,
+and we lost. Those benchmarks are not weak tests; they are tests of a *different
+problem family* from the one this method is suited to.
+
+### What this means for the domain claim
+
+The corrected statement, narrower and better supported than the q rule:
+
+> This method's advantage is on **frustrated constraint problems whose pairwise
+> tables differ from edge to edge**. Uniform-penalty models (Potts, Ising,
+> MaxCut) are not its domain regardless of q.
+
+It also rehabilitates the synthetic packing generator in the one respect that
+matters: real side-chain packing genuinely *does* have a different clash table
+for every residue pair, determined by actual geometry, so `h≈1` is faithful to
+that problem rather than convenient for us. The same is true of learned-weight
+constraint graphs (each edge a different learned table) and of scheduling
+problems with per-pair compatibility rules.
+
+**The claim is still not promoted.** What is now needed is not another
+synthetic sweep but *real heterogeneous instances* — real PDB rotamer packing
+with geometric clash tables being the obvious first target. Experiment 29's
+public benchmarks cannot serve that role because they are the uniform family.

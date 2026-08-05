@@ -66,11 +66,21 @@ and q=3, and wins from q=4 upward with a margin that grows monotonically**
 local search proposes one of q-1 alternatives per move, while projection
 evaluates all q simultaneously in one soft update.
 
-> **Downgraded by the real-data check (experiment 29).** On published Gset and
-> DIMACS instances the q=2 half held (we lose) but the q>=4 half did not (we
-> tie rather than win). Treat the following as a synthetic-family observation
-> and a search direction, **not** an admission rule, until a real-data win
-> exists.
+> **Superseded by experiment 30.** The real-data check (experiment 29) showed
+> the q>=4 half of this rule does not hold on published instances, and the
+> controlled sweep that followed identified the actual discriminator:
+> **heterogeneity of the pairwise tables**, with q merely its proxy in the
+> synthetic family. At fixed q=8 on a real topology, moving from shared to
+> per-edge tables flips the verdict from tie to decisive win (vs SA -17.8, vs
+> ICM -27.4, vs bp-tuned -59.5). The admission rule is therefore:
+>
+> - **heterogeneous pairwise tables (each edge different) -> our family**
+>   (rotamer packing with geometric clash tables, learned-weight constraint
+>   graphs, per-pair compatibility scheduling);
+> - **uniform-penalty models (Potts, Ising, MaxCut) -> not our family, at any
+>   q.**
+>
+> Still not promoted to a claim: that requires *real* heterogeneous instances.
 
 This was intended as the admission rule for new domains:
 
