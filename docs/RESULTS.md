@@ -526,3 +526,51 @@ wall time, CPU time and peak memory (5.0× less than tuned BP) — with the
 bp-tuned energy difference itself a statistical tie. Measured peak memory
 confirms the analytic density estimates used earlier rather than replacing
 them.
+
+## The 12-port body, priced: permutation structure makes q=60 affordable
+
+Experiment 10 measured one projection algebra from 2 to 20 ports and found the
+**dodecahedron-face-12** body optimal by the meaningful figure of merit —
+`states / port = 5.00`: twelve ports carrying **60** rotational states, minimum
+distance 10, four guaranteed corrected port errors, two separating sensors. Its
+§4 also recorded that a group relation between two bodies is a *permutation* of
+the state vector, costing `q` accumulations rather than `q²` multiply-
+accumulates.
+
+That left an open question: the q sweep above shows the solver's advantage
+grows with q, so a 60-state body should be excellent — but a dense solver pays
+q² per edge, i.e. 3600 for q=60 against 4 for a coin. Experiment 27 closes it
+by implementing the permutation fast path (`src/nspc/permutation_solver.py`,
+bit-identical to the dense solver on every tested instance) and measuring both
+halves on the real rotation-group orders:
+
+| body | q | dense wall | perm wall | dense factors | perm factors | memory saved |
+|---|---:|---:|---:|---:|---:|---:|
+| coin-2 | 2 | 10.5 ms | 6.5 ms | 2.5 KiB | 1.9 KiB | 1.3× |
+| trapezohedron-10 | 10 | 15.4 ms | 9.8 ms | 61.7 KiB | 6.8 KiB | 9.1× |
+| tetrahedron-4 | 12 | 18.4 ms | 11.4 ms | 88.9 KiB | 8.0 KiB | 11.1× |
+| cube-face-6 | 24 | 23.9 ms | 17.9 ms | 355.5 KiB | 15.4 KiB | 23.0× |
+| **dodecahedron-face-12** | **60** | 52.8 ms | **36.8 ms** | 2221.9 KiB | **37.6 KiB** | **59.0×** |
+
+Factor storage saving grows exactly as q (59× at q=60), turning the quadratic
+penalty into a linear one; wall time improves 1.3–1.6× on top.
+
+And the quality advantage keeps widening at exactly these scales — paired
+energy difference against simulated annealing on the same instances:
+
+| body | q | projection | simulated-annealing | paired difference |
+|---|---:|---:|---:|:--|
+| coin-2 | 2 | 12.09 | 12.18 | −0.09 [−1.12, +0.94] tie |
+| trapezohedron-10 | 10 | 30.30 | 35.09 | −4.79 [−7.54, −2.05] projection |
+| tetrahedron-4 | 12 | 30.34 | 37.32 | −6.99 [−9.06, −4.91] projection |
+| cube-face-6 | 24 | 35.10 | 46.31 | −11.22 [−12.87, −9.57] projection |
+| **dodecahedron-face-12** | **60** | **36.80** | 54.41 | **−17.61 [−20.47, −14.75] projection** |
+
+Three independently-derived results converge on the same body. Experiment 10
+selected the dodecahedron for representation efficiency (states per port); the
+q sweep showed the solver's advantage over annealing grows monotonically with
+q, and at q=60 it is the largest measured (−17.61, the widest margin in the
+table); and the permutation fast path removes the q² cost that would otherwise
+make a 60-state body expensive. The group structure is not only a coding
+property of the body — it is a solver optimization, and the *same* optimization
+in hardware, where a permutation is routing rather than arithmetic.
