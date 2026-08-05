@@ -38,8 +38,12 @@ Mean reached energy, **lower is better**; winner in bold.
 | 12 | **10.86** | 25.24 | 14.42 | projection | +14.4 |
 | 16 | **6.42** | 23.45 | 11.65 | projection | +17.0 |
 
-**Rule:** below q=4 this method loses; from q=4 up it wins and the margin grows
-monotonically. Mechanism: single-flip search proposes one of q−1 alternatives
+> **Superseded in part by section 7.** On *real* published instances this rule
+> held only for its q=2 half; at q>=4 projection ties rather than wins. Read
+> this table as a synthetic-family result.
+
+**Rule (synthetic family):** below q=4 this method loses; from q=4 up it wins
+and the margin grows monotonically. Mechanism: single-flip search proposes one of q−1 alternatives
 per move; projection evaluates all q simultaneously per soft update.
 
 Cost of larger q (projection, measured): q=2 → q=16 is wall 2.03×, CPU 1.89×,
@@ -144,11 +148,35 @@ found 0.4 is not its best value (0.8 reaches 17.08 vs 18.35).
 
 ---
 
+## 7. Real public instances (the reality check)
+
+`experiments/29_real_instances.py` -> `results/data/real_instances.csv`.
+Downloaded Gset MaxCut graphs and DIMACS colouring topologies as Potts models.
+
+| family | instances | vs SA | vs bp-tuned | vs ICM | projection best on |
+|---|---:|:--|:--|:--|---:|
+| MaxCut (q=2) | 4 | +146.0 **loss** | -13975.5 **win** | -43.0 tie | 0/4 |
+| Potts q=4 | 5 | +8.4 **loss** | -82.0 tie | -5.5 tie | 0/5 |
+| Potts q=8 | 5 | -0.6 tie | -66.0 tie | -2.8 tie | 1/5 |
+| Potts q=16 | 5 | -3.8 tie | -31.7 tie | -1.8 tie | 2/5 |
+
+The q=2 prediction held; the q>=4 prediction did not. Projection is
+competitive (ties) on real topologies but does not win, and the synthetic 5/5
+sweeps did not reproduce. The trend direction survives (+8.4 -> -0.6 -> -3.8
+against SA as q grows); the magnitude and the verdict do not. Hypothesis for
+the gap: our advantage may track *pairwise-table heterogeneity* (synthetic
+edges each get an independent random clash table; real Potts edges all share
+one uniform penalty) rather than q alone. Incidental finding: loopy BP
+collapses outright on real MaxCut, returning every-edge-violated energies on
+three of four Gset graphs.
+
+---
+
 ## Standing caveats
 
-- All instances are synthetic (planted or randomly frustrated); no real PDB
-  packing, industrial QUBO or public benchmark suite has been run yet. That is
-  the gate before any domain is *claimed* rather than *targeted*.
+- Sections 1-4b use synthetic instances; section 7 is the real-data check and
+  it contradicts the synthetic headline at q>=4. No domain is claimed. Real PDB
+  packing and industrial QUBO suites still have not been run.
 - Baselines are competent implementations, not tuned state-of-the-art
   competition solvers; `bp-tuned` is a damping-grid best with its tuning cost
   charged, and SA uses a standard geometric schedule.

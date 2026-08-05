@@ -633,3 +633,51 @@ statistical *tie*. Under symmetric tuning at q=8 it becomes a clear loss for
 BP, at 6.3× more memory. The earlier tie was partly an artifact of tuning only
 one side — which is exactly the kind of flaw a failed theory experiment is
 worth finding.
+
+## Real public instances: the q-crossover rule does not survive intact
+
+Every result above used synthetic instances. Experiment 29 runs the same
+solvers on downloaded published benchmarks — **Gset** MaxCut graphs (Ye,
+Stanford) and **DIMACS** colouring topologies (Trick, CMU) used as q-state
+Potts problems — to test the rule derived from synthetic data: *lose below
+q=4, win from q=4 up with a growing margin*.
+
+**The rule half-held, and the half that failed is the half we claimed.**
+
+| family | instances | vs simulated-annealing | vs bp-tuned | vs ICM | projection best on |
+|---|---:|:--|:--|:--|---:|
+| MaxCut (q=2) | 4 | +146.0 [+41.4, +250.6] **loss** | −13975.5 **win** | −43.0 tie | 0/4 |
+| Potts q=4 | 5 | +8.4 [+0.1, +16.7] **loss** | −82.0 tie | −5.5 tie | 0/5 |
+| Potts q=8 | 5 | −0.6 [−4.1, +2.9] tie | −66.0 tie | −2.8 tie | 1/5 |
+| Potts q=16 | 5 | −3.8 [−7.7, +0.1] tie | −31.7 tie | −1.8 tie | 2/5 |
+
+- The **q=2 prediction held**: simulated annealing wins on real MaxCut, as the
+  rule said it would.
+- The **q≥4 prediction did not**. On real topologies projection is *competitive*
+  — ties against every baseline at q=8 and q=16 — but it does not win, and at
+  q=4 it loses to SA. The decisive 5/5 wins seen on synthetic instances did not
+  reproduce.
+
+The *direction* of the trend does survive: against SA the paired difference
+moves monotonically our way with q (+8.4 → −0.6 → −3.8, the q=16 interval
+[−7.7, +0.1] just touching zero). What does not survive is the magnitude and
+the verdict. On synthetic frustrated packing the q=16-equivalent margin was
++17.0; on real Potts topologies it is −3.8 and not significant.
+
+**Most likely cause, stated as a hypothesis rather than a conclusion.** The two
+families differ in more than q. The synthetic generator gives every edge an
+independent random clash table — roughly half of all state pairs forbidden,
+each edge different. Real Potts instances give every edge the *same* uniform
+equality penalty. Our advantage may therefore come from **heterogeneous, rich
+pairwise structure** (where evaluating all q alternatives jointly pays) rather
+than from q alone, with q acting as a proxy for it in the synthetic family.
+That is directly testable: sweep pairwise-table heterogeneity at fixed q.
+
+One incidental real finding: **loopy BP collapses on real MaxCut** — it returns
+energies equal to the full edge weight (every edge violated) on three of four
+Gset graphs, i.e. it fails outright rather than merely losing, which is the
+oscillation failure mode at its most extreme.
+
+**Consequence for claims.** The q-crossover is downgraded from an admission
+rule to a synthetic-family observation with a real-data trend but no real-data
+win. No domain is promoted. `sdk/DOMAINS.md` is updated accordingly.

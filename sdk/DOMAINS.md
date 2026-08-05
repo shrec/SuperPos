@@ -66,7 +66,13 @@ and q=3, and wins from q=4 upward with a margin that grows monotonically**
 local search proposes one of q-1 alternatives per move, while projection
 evaluates all q simultaneously in one soft update.
 
-This is the operative admission rule for new domains:
+> **Downgraded by the real-data check (experiment 29).** On published Gset and
+> DIMACS instances the q=2 half held (we lose) but the q>=4 half did not (we
+> tie rather than win). Treat the following as a synthetic-family observation
+> and a search direction, **not** an admission rule, until a real-data win
+> exists.
+
+This was intended as the admission rule for new domains:
 
 - **q >= 4 frustrated constraint problems → our territory** (rotamer packing,
   sense/label disambiguation, multi-way assignment under noise, q-state
