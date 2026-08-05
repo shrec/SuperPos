@@ -1,0 +1,137 @@
+# Benchmark Summary — projection vs other algorithms
+
+Consolidated view of every measured head-to-head comparison in this
+repository. Every number here comes from a recorded CSV under `results/data/`
+and is reproducible by the script named in its section. Losses and ties are
+listed with the same prominence as wins.
+
+**Method under test:** the optimized projection-relaxation solver
+(`src/nspc/fast_solver.py`, and `src/nspc/permutation_solver.py` for group
+relations). **Baselines:** simulated annealing (the canonical frustrated-
+optimization / spin-glass method), damping-tuned loopy min-sum belief
+propagation, multi-start iterated conditional modes, one-pass greedy, and
+exact brute force where tractable.
+
+**Fairness rules applied throughout:** one problem class per comparison;
+budgets calibrated to a common wall-clock band (actual per-method medians
+always reported); median timing after a discarded warm-up; single thread
+(BLAS/OMP pinned to 1); identical paired instances for every method; 95%
+confidence intervals on paired differences; measured peak memory
+(`tracemalloc`) and CPU time (`process_time` accumulated past the 15.6 ms
+Windows tick) rather than analytic estimates.
+
+---
+
+## 1. The headline: the q crossover
+
+`sdk/benchmarks/bench_q_sweep.py` → `results/data/q_sweep.csv`.
+One problem class (frustrated packing, 80 variables), only q varied.
+Mean reached energy, **lower is better**; winner in bold.
+
+| q | projection | simulated-annealing | multi-start ICM | winner | projection margin vs SA |
+|---:|---:|---:|---:|:--|---:|
+| 2 | 79.92 | **79.33** | 81.00 | SA | −0.6 (loss) |
+| 3 | 55.66 | **54.48** | 57.84 | SA | −1.2 (loss) |
+| 4 | **41.13** | 45.11 | 46.57 | projection | +4.0 |
+| 6 | **28.02** | 33.81 | 32.80 | projection | +5.8 |
+| 8 | **17.63** | 28.58 | 23.24 | projection | +10.9 |
+| 12 | **10.86** | 25.24 | 14.42 | projection | +14.4 |
+| 16 | **6.42** | 23.45 | 11.65 | projection | +17.0 |
+
+**Rule:** below q=4 this method loses; from q=4 up it wins and the margin grows
+monotonically. Mechanism: single-flip search proposes one of q−1 alternatives
+per move; projection evaluates all q simultaneously per soft update.
+
+Cost of larger q (projection, measured): q=2 → q=16 is wall 2.03×, CPU 1.89×,
+peak memory 4.66× — roughly linear in memory, sub-linear in time.
+
+---
+
+## 2. All cost axes, one class (q=4 frustrated packing)
+
+`sdk/benchmarks/bench_cost.py` → `results/data/cost_benchmark_packing.csv`.
+12 identical instances per method.
+
+| method | mean energy | wall (ms) | CPU (ms) | peak memory | verdict |
+|---|---:|---:|---:|---:|:--|
+| **projection** | **42.48** | **11.8** | **12.5** | **75.0 KiB** | best on every axis |
+| bp-tuned | 42.57 | 16.3 | 16.7 | 376.9 KiB | energy tie, 5.0× memory |
+| simulated-annealing | 44.22 | 16.5 | 17.8 | 124.9 KiB | worse energy and cost |
+| multi-start ICM | 46.12 | 13.2 | 13.9 | 131.7 KiB | worst energy |
+
+Paired energy differences (projection − baseline, negative = projection better):
+vs SA −1.74 [−2.66, −0.82] **win**; vs ICM −3.65 [−5.57, −1.73] **win**;
+vs bp-tuned −0.09 [−2.22, +2.04] **tie**.
+
+---
+
+## 3. Frustration sweep (packing, q=4), 24 paired instances per level
+
+`experiments/23_frustration_sweep.py` → `results/data/frustration_sweep.csv`.
+Paired 95%-CI verdicts at matched wall-clock (SA was given ~40% *more* time).
+
+| baseline | wins | ties | losses |
+|---|---:|---:|---:|
+| simulated-annealing | **5/5** | 0 | 0 |
+| bp-default | **5/5** | 0 | 0 |
+| bp-tuned (damping-grid best) | **3/5** | 2 | 0 |
+| multi-start ICM | **5/5** | 0 | 0 |
+
+---
+
+## 4. Body scale and group structure
+
+`experiments/27_body_scale_permutation.py` → `results/data/body_scale_permutation.csv`.
+Rotation-group orders from experiment 10's body algebra.
+
+| body | q | projection | simulated-annealing | paired difference | perm vs dense memory |
+|---|---:|---:|---:|:--|---:|
+| coin-2 | 2 | 12.09 | 12.18 | −0.09 [−1.12, +0.94] tie | 1.3× |
+| trapezohedron-10 | 10 | 30.30 | 35.09 | −4.79 [−7.54, −2.05] **win** | 9.1× |
+| tetrahedron-4 | 12 | 30.34 | 37.32 | −6.99 [−9.06, −4.91] **win** | 11.1× |
+| cube-face-6 | 24 | 35.10 | 46.31 | −11.22 [−12.87, −9.57] **win** | 23.0× |
+| **dodecahedron-face-12** | **60** | **36.80** | 54.41 | **−17.61 [−20.47, −14.75] win** | **59.0×** |
+
+The permutation fast path is bit-identical to the dense solver and turns the
+q² factor cost into q; wall time also improves 1.3–1.6×.
+
+---
+
+## 5. Where this method loses
+
+| problem class | winner | measured |
+|---|---|---|
+| Edwards–Anderson 2D spin glass (q=2) | **simulated annealing** | 8×8 tie, 12×12 −5.0, 16×16 −11.5 paired energy against us, SA on equal-or-more wall-clock (`experiments/26`) |
+| q=2 and q=3 generally | **simulated annealing** | section 1 above |
+| Graph coloring | **DSATUR** | earlier suite |
+| Linear assignment | **Hungarian** (exact) | earlier suite |
+| Weighted Max-8-Cut | unresolved vs ICM | earlier suite |
+| Satisfiable (non-frustrated) packing | all soft methods tie | `experiments/21` — every method reaches 100%; only greedy loses |
+
+---
+
+## 6. Wave-function variants (same solver family, measured)
+
+`experiments/24` and `experiments/25`.
+
+| variant | result |
+|---|---|
+| product-state amplitude QAOA (no entanglement) | **much worse** than projection, 5/5 frustration levels, all CIs excluding zero |
+| full-state entangled QAOA, N=16, tuned angles | reaches the exact optimum **12/12** — but so does projection **12/12**; a tie at 2^N cost |
+| exponential wall (measured, 80 GiB machine) | one QAOA layer: N=16 10 ms, N=20 379 ms, N=24 7086 ms; N=32 needs 64 GiB |
+
+---
+
+## Standing caveats
+
+- All instances are synthetic (planted or randomly frustrated); no real PDB
+  packing, industrial QUBO or public benchmark suite has been run yet. That is
+  the gate before any domain is *claimed* rather than *targeted*.
+- Baselines are competent implementations, not tuned state-of-the-art
+  competition solvers; `bp-tuned` is a damping-grid best with its tuning cost
+  charged, and SA uses a standard geometric schedule.
+- All timings are single-thread Python/NumPy on one machine. The native C++
+  backend (88–222× over the Python kernel elsewhere in this repo) has not been
+  applied to these solvers yet, and would move every wall-clock number.
+- Energies are reached values, not proven optima, except in section 6 where
+  brute force was tractable.
