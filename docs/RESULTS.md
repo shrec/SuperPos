@@ -792,3 +792,67 @@ Protein *design*, where the sequence varies too, is genuinely frustrated and
 would be the honest next target; so would scheduling and assignment problems
 with dense per-pair incompatibility. Until such a case is measured, the
 defensible statement is competitiveness, not advantage.
+
+## Protein design: the first real-data win
+
+Experiment 31 left one hypothesis alive: the advantage needs heterogeneity
+**and** real frustration together, and real side-chain *prediction* has only
+the first. Experiment 32 builds the problem that has both, still from real
+structures only.
+
+Construction: a side-chain library is **harvested from the PDB files
+themselves** — every residue's side-chain atoms recorded in the orthonormal
+frame built from its own N, CA and CB, grouped by amino acid type, so the
+conformations are real rather than idealized. At each design position a
+candidate is *(harvested amino-acid type, rotation about the real CA–CB axis)*,
+placed by transforming a template into that position's own frame. Energies are
+steric overlaps exactly as in experiment 31, so the two experiments differ only
+in the candidate set. Grafting non-native side chains onto a backbone optimized
+for different ones is what creates the missing frustration.
+
+The instances confirm both properties: **heterogeneity 1.00** on all 20
+structures (every pairwise table distinct) and **clash fraction 0.28–0.31** —
+roughly a third of all state pairs conflict on a typical edge, against the
+sparse, easily-decomposed tables of experiment 31.
+
+**Result across 20 real structures** (1AKI, 1BDD, 1CRN, 1CSP, 1ENH, 1FKB,
+1HHP, 1IGD, 1L2Y, 1MJC, 1PGB, 1PIN, 1SHG, 1TEN, 1UBQ, 1VII, 2CI2, 2GB1, 2PTL,
+5PTI; 17–139 design positions, q=16):
+
+| baseline | paired difference | relative | verdict |
+|---|---:|---:|:--|
+| simulated annealing | −20.11 [−28.48, −11.74] | −2.78% | **win** |
+| multi-start ICM | −8.24 [−14.40, −2.09] | −1.16% | **win** |
+| tuned loopy BP | −58.95 [−86.27, −31.62] | −7.73% | **win** |
+
+Projection reached the lowest energy on **16/20** structures. All three
+confidence intervals exclude zero.
+
+**This is the first real-instance win in the repository**, and it lands exactly
+where the refined hypothesis predicted: real geometry, heterogeneous per-pair
+tables, and genuine frustration together. The same solver on the same real
+backbones with a *non-frustrated* candidate set (experiment 31) ties; adding
+frustration turns it into a win.
+
+A power caveat, recorded because it nearly changed the conclusion: an initial
+run on only the five original structures gave three *ties* with all point
+estimates already favouring projection (−8.52, −1.33, −44.25). Widening to 20
+structures resolved them into wins. Five paired instances were simply not
+enough to separate a real effect from noise — a reminder that a tie at low n is
+not evidence of equivalence.
+
+**Scope, stated plainly.** The objective is steric-only: no electrostatics, no
+solvation, no hydrophobic-burial term, and rotamers come from single-axis
+rotation of harvested conformations rather than a full chi-angle library. So
+this is not a claim to beat Rosetta at protein design. It is a claim that on
+**real, heterogeneous, frustrated instances derived from real protein
+geometry**, this method reaches lower energies than simulated annealing,
+multi-start ICM and tuned belief propagation at comparable budgets.
+
+**Domain status.** This is the first evidence that survives contact with real
+data, so the corrected domain statement now has real-instance support:
+*frustrated constraint problems with heterogeneous per-edge tables.* Promotion
+to a fully claimed SDK domain should still wait for a field-standard objective
+(a real design force field, scored against a real design tool), but the
+targeted status is now backed by measurement rather than by synthetic evidence
+alone.

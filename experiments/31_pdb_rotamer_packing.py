@@ -84,11 +84,13 @@ def parse_pdb(path: Path) -> tuple[dict, list[np.ndarray]]:
             dtype=np.float64,
         )
         key = (line[17:20].strip(), resseq)
-        entry = residues.setdefault(key, {"side": [], "CA": None, "CB": None})
+        entry = residues.setdefault(key, {"side": [], "CA": None, "CB": None, "N": None})
         if name in BACKBONE:
             backbone.append(xyz)
             if name == "CA":
                 entry["CA"] = xyz
+            elif name == "N":
+                entry["N"] = xyz
         else:
             entry["side"].append(xyz)
             if name == "CB":

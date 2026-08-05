@@ -9,11 +9,15 @@ sustained paired win under the three-verdict discipline
 
 ## Targets (build for these)
 
-> **Real-data status (experiments 29 and 31).** No target below has yet
-> reproduced its synthetic advantage on real instances: uniform public
-> benchmarks (Gset, DIMACS) are ties or losses, and real heterogeneous PDB
-> side-chain packing is competitive but not better. Treat every target here as
-> *unproven on real data* until that changes.
+> **Real-data status (experiments 29, 31, 32).** The picture is now
+> differentiated by instance family, not by target name: uniform public
+> benchmarks (Gset, DIMACS) are ties or losses; real but non-frustrated PDB
+> side-chain packing is competitive; **real heterogeneous *and* frustrated
+> protein-design instances are a win** (vs SA -20.11, vs ICM -8.24, vs tuned BP
+> -58.95, lowest on 16/20 structures, all CIs excluding zero). The admission
+> test that matters is therefore *heterogeneous per-edge tables **plus**
+> genuine frustration*; targets satisfying only one of the two have measured
+> parity, not advantage.
 
 ### 1. Noisy associative / distributed recovery — FLAGSHIP
 

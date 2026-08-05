@@ -219,15 +219,43 @@ not unrealistically structured. Heterogeneity was necessary, not sufficient.
 
 ---
 
+## 10. Protein design -- the first real-data win
+
+`experiments/32_protein_design.py` -> `results/data/protein_design.csv`.
+Side-chain library harvested from the PDB files themselves; candidates are
+(harvested amino-acid type, rotation about the real CA-CB axis) placed into
+each position's own N/CA/CB frame; steric-overlap energies as in section 9.
+20 real structures, 17-139 design positions, q=16.
+
+Instances have **both** required properties: heterogeneity **1.00** on every
+structure and **clash fraction 0.28-0.31** (vs the sparse tables of section 9).
+
+| baseline | paired difference | relative | verdict |
+|---|---:|---:|:--|
+| simulated annealing | -20.11 [-28.48, -11.74] | -2.78% | **win** |
+| multi-start ICM | -8.24 [-14.40, -2.09] | -1.16% | **win** |
+| tuned loopy BP | -58.95 [-86.27, -31.62] | -7.73% | **win** |
+
+Lowest energy on **16/20** structures; all CIs exclude zero. Same solver, same
+real backbones, non-frustrated candidate set (section 9) = ties; add
+frustration = win. Power note: the first run on only 5 structures gave three
+ties with point estimates already favouring projection; 20 structures resolved
+them. Scope: steric-only objective, single-axis rotamers -- not a claim to beat
+Rosetta, but a real-geometry, real-heterogeneity, real-frustration win.
+
+---
+
 ## Standing caveats
 
-- Sections 1-4b use synthetic instances. Every real-data check (sections 7 and
-  9) has failed to reproduce the synthetic advantage: on uniform public
-  benchmarks we tie or lose, and on real heterogeneous PDB packing we are
-  competitive but not better. **No domain is claimed.** The defensible summary
-  of this repository's measurements is: competitive with the best of SA, ICM
-  and tuned BP on real instances, with large advantages only on synthetic
-  instances whose frustration level real geometry does not produce.
+- Sections 1-4b use synthetic instances. The real-data picture is now
+  differentiated: on uniform public benchmarks we tie or lose (section 7); on
+  real but non-frustrated PDB packing we are competitive (section 9); on real
+  heterogeneous **and** frustrated protein-design instances we win (section
+  10). The defensible summary is therefore: **an advantage on frustrated
+  problems with heterogeneous per-edge tables, demonstrated on real protein
+  geometry; parity or worse on uniform or easily-decomposed families.** No SDK
+  domain is *claimed* yet -- that waits on a field-standard objective scored
+  against a field-standard tool.
 - Baselines are competent implementations, not tuned state-of-the-art
   competition solvers; `bp-tuned` is a damping-grid best with its tuning cost
   charged, and SA uses a standard geometric schedule.
