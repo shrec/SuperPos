@@ -241,19 +241,34 @@ the reference RNG stream, so it is numerically equivalent — it passes the
 nspc-core `verify_backend` conformance gate and, on the packing benchmark,
 reproduced the reference energy with a maximum gap of `0.00e+00`.
 
-Measured on the packing instances (`sdk/benchmarks/bench_projection_opt.py`,
-8 trials, 80 residues, q=4, 50% self-energy error):
+At the same 220-round × 4-restart budget, the optimized solver is a
+**4.1× latency reduction at identical quality** over the reference
+(510.9 ms → 125.4 ms median, max energy gap `0.00e+00`). That is the fair
+before/after of the optimization itself: same method, same budget.
 
-| method | native accuracy | median time | working set |
+The **cross-method** comparison must be apple-to-apple, which the fixed-budget
+numbers above are not — different algorithms do different work per iteration,
+so a fixed round/iteration count handicaps whichever method was over-budgeted
+(projection was given 220 rounds when 5 already solve). The fair comparison
+(`sdk/benchmarks/bench_fair.py`) sweeps each method over a budget grid, times
+each configuration as the **median of repeated runs after a warm-up**, pins
+threads to 1, and reads fairness at equal wall-clock. On satisfiable instances
+every soft method reaches the optimum, so the fair summary is time-to-solution
+(smallest median wall-clock reaching ≥99.9% native), 6 instances, 5 repeats:
+
+| method | fair time-to-solution | working set | CV at that point |
 |---|---:|---:|---:|
-| projection (reference) | 100% | 510.9 ms | 5.0 KiB |
-| projection (optimized) | 100% | 125.4 ms | 5.0 KiB |
-| loopy BP | 100% | 19.3 ms | 37.1 KiB |
-| multi-start ICM | 100% | 42.8 ms | 0.6 KiB |
+| loopy BP | 0.76 ms | 37.1 KiB | ~6% |
+| multi-start ICM | 1.90 ms | 0.6 KiB | ~5% |
+| projection (optimized) | 2.75 ms | 5.0 KiB | ~6% |
 
-Optimization gave a **4.1× latency reduction at identical quality**. The honest
-cross-method reading stands: after optimization, projection is still latency-
-behind BP and ICM in pure Python, while holding a 7.4× working-set advantage
-over BP. Closing the remaining latency gap is a native-backend task (the C++
-kernel measured 88–222× over the Python kernel elsewhere), not an algorithmic
-one — and it must reproduce this same quality through the same conformance gate.
+The honest fair reading: projection reaches the solution within ~1.4× of ICM
+and ~3.6× of BP — far closer than the unfair fixed-budget comparison implied,
+and projection still over-solves at the grid's smallest budget so its true
+floor is lower. Quality does not differentiate here (all 100% on satisfiable
+instances); at these sub-3 ms times the coefficient of variation is 4–11%, so
+only the coarse ranking is above jitter. Projection's durable advantage remains
+the 7.4× working-set (density) edge over BP, not latency. Quality-at-equal-time
+differentiation needs frustrated instances (no clash-free native) and is the
+stated next step; closing the latency gap further is a native-backend task
+under the same conformance gate.
