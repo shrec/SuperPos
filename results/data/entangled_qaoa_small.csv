@@ -1,0 +1,6 @@
+method,mean_gap,exact_rate
+projection,0.0000,12/12
+product-qaoa,2.1313,0/12
+entangled-qaoa-p1,0.0142,11/12
+entangled-qaoa-p2,0.0000,12/12
+entangled-qaoa-p3,0.0157,9/12

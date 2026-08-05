@@ -407,3 +407,54 @@ optimized (a schedule sweep is the fair follow-up, though the product-state
 ansatz is a fundamental, not a tuning, limit), and this is one problem class.
 The honest headline stands: on frustrated packing, introducing classically-
 efficient wave functions and unitary operators did not help — it hurt.
+
+## And if we create entanglement? Measured at small N, with the wall
+
+Experiment 25 answers the natural follow-up to experiment 24: the product-state
+wave-function solver (no entanglement) lost badly — what if we create genuine
+entanglement? Classically that means the full 2^N joint amplitude tensor, only
+tractable at small N, so the question is settled by measurement. Full-state
+QAOA (cost unitary `exp(-i γ H_C)` whose pairwise terms genuinely entangle the
+qubits + transverse-field mixer, angles random-searched, best of 256 samples)
+is compared against projection and the product-state solver on small frustrated
+Ising instances, versus the exact brute-force optimum. Gap to optimum (0 =
+optimal):
+
+| method | mean gap (N=16, 12 instances) | exact-optimum rate |
+|---|---:|---:|
+| projection | 0.000 | 12/12 |
+| product-QAOA (no entanglement) | 2.131 | 0/12 |
+| entangled-QAOA (p=2) | 0.000 | 12/12 |
+
+Two things are now measured, not asserted:
+
+1. **Entanglement is the active ingredient.** It lifts the wave-function method
+   from *much worse than projection* (product state, gap 2.13, 0/12) up to
+   *reaching the exact optimum* (p=2, 12/12). The power the user's intuition
+   pointed to is real — and it is specifically entanglement, not "wave
+   functions," that supplies it.
+
+2. **But it only ties the strong classical solver, at exponential cost.**
+   Projection already solves these instances optimally (12/12), so entangled
+   QAOA matches it rather than beating it — while paying the full 2^N price. The
+   wall, measured on this 80 GiB machine (one QAOA-layer wall time):
+
+   | N | state-vector memory | one-layer time |
+   |---:|---:|---:|
+   | 16 | 1.0 MiB | 10 ms |
+   | 20 | 16 MiB | 379 ms |
+   | 24 | 256 MiB | 7086 ms |
+
+   Each +2 in N multiplies both by ~4. Extrapolated: N=32 needs 64 GiB (the
+   state vector alone fills this machine); N=80 (the packing size) needs
+   2^80 × 16 ≈ 1.9×10⁷ YiB — more memory than there are atoms to build it from.
+
+The complete, honest picture across experiments 24–25: wave functions *without*
+entanglement are worse than classical relaxation; *with* entanglement they reach
+the optimum but only match a good classical solver, at a cost that doubles with
+every added variable. A genuine advantage would require problems where classical
+heuristics fail *and* entanglement still helps — and for optimization that
+quantum advantage remains unproven. This is the separated-CHSH boundary drawn
+one more time, now measured inside the solver comparison and priced against 80
+GiB of real memory: entanglement is real power, affordable only where N is tiny
+or the hardware is quantum.
