@@ -198,11 +198,36 @@ synthetic sweep.
 
 ---
 
+## 9. Real PDB packing — the flagship domain's real-data verdict
+
+`experiments/31_pdb_rotamer_packing.py` → `results/data/pdb_rotamer_packing.csv`.
+Instances built from downloaded PDB structures; pairwise tables are steric
+overlaps between real rotamer atom clouds.
+
+Heterogeneity is **1.00** on every structure (68/68, 30/30, 75/75, 143/143,
+81/81 distinct tables) — exactly the family section 8 names. Result at q=8:
+vs SA **−0.18 [−0.24, −0.12] win** but only ~0.1% of the energy; vs ICM **tie**;
+vs bp-tuned **tie**; lowest on 3/5. At higher difficulty (q=16, larger radius)
+projection, ICM and bp-tuned reach *identical* energies on all five structures.
+
+**Verdict: no measured practical advantage on real side-chain packing.** The
+method is competitive — never worse, lowest or tied-lowest on 5/5 hard
+instances — but the synthetic margins do not transfer. Diagnosis: real steric
+tables are heterogeneous *and sparse*, so the landscape decomposes; the
+synthetic generator's ~50%-forbidden random tables are unrealistically hard,
+not unrealistically structured. Heterogeneity was necessary, not sufficient.
+
+---
+
 ## Standing caveats
 
-- Sections 1-4b use synthetic instances; section 7 is the real-data check and
-  it contradicts the synthetic headline at q>=4. No domain is claimed. Real PDB
-  packing and industrial QUBO suites still have not been run.
+- Sections 1-4b use synthetic instances. Every real-data check (sections 7 and
+  9) has failed to reproduce the synthetic advantage: on uniform public
+  benchmarks we tie or lose, and on real heterogeneous PDB packing we are
+  competitive but not better. **No domain is claimed.** The defensible summary
+  of this repository's measurements is: competitive with the best of SA, ICM
+  and tuned BP on real instances, with large advantages only on synthetic
+  instances whose frustration level real geometry does not produce.
 - Baselines are competent implementations, not tuned state-of-the-art
   competition solvers; `bp-tuned` is a damping-grid best with its tuning cost
   charged, and SA uses a standard geometric schedule.

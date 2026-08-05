@@ -15,3 +15,13 @@ pass `--data-dir` to reproduce the full table. The recorded results are in
 
 These instances are third-party benchmark data, redistributed here only for
 reproducibility of the recorded measurements; the sources above are canonical.
+
+## PDB structures (experiment 31)
+
+| file | source |
+|---|---|
+| `1CRN.pdb`, `1PGB.pdb` | RCSB PDB: `https://files.rcsb.org/download/<ID>.pdb` |
+
+Two small structures are vendored so `experiments/31_pdb_rotamer_packing.py`
+runs without network access. The recorded run also used `1L2Y`, `1UBQ` and
+`2GB1`; download them from the same URL to reproduce the full table.

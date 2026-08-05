@@ -9,6 +9,12 @@ sustained paired win under the three-verdict discipline
 
 ## Targets (build for these)
 
+> **Real-data status (experiments 29 and 31).** No target below has yet
+> reproduced its synthetic advantage on real instances: uniform public
+> benchmarks (Gset, DIMACS) are ties or losses, and real heterogeneous PDB
+> side-chain packing is competitive but not better. Treat every target here as
+> *unproven on real data* until that changes.
+
 ### 1. Noisy associative / distributed recovery — FLAGSHIP
 
 The only sustained paired win recorded. Pattern completion vs strong baselines
