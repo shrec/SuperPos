@@ -272,3 +272,44 @@ the 7.4× working-set (density) edge over BP, not latency. Quality-at-equal-time
 differentiation needs frustrated instances (no clash-free native) and is the
 stated next step; closing the latency gap further is a native-backend task
 under the same conformance gate.
+
+## Frustrated packing — first quality win at equal wall-clock
+
+Experiment 22 removes the planted clash-free native: contact clash tables are
+random (clash probability 0.5), so most instances have no conflict-free packing
+and methods settle into different local minima. Lower reached energy is
+strictly better, and the fair question is who reaches lower energy at equal
+wall-clock. Fair conditions: single thread, each solver budget-swept and timed
+as the median of repeated runs after warm-up, 8 paired instances, 80 residues,
+q=4.
+
+Across the whole energy-vs-wall-clock frontier the optimized projection solver
+reaches lower energy than both baselines. At a matched wall-clock target
+(≤ 15 ms):
+
+| method | budget | time | mean reached energy |
+|---|---:|---:|---:|
+| projection | 20 rounds | 11.5 ms | **41.9** |
+| multi-start ICM | 4 restarts | 11.8 ms | 45.5 |
+| loopy BP | 40 iters | 7.3 ms | 49.0 |
+
+Paired energy differences (projection minus baseline; negative = projection
+better), 95% CIs:
+
+- vs loopy BP: **−7.13** (CI [−13.33, −0.93]) — projection better;
+- vs multi-start ICM: **−3.57** (CI [−4.85, −2.28]) — projection better.
+
+Both CIs exclude zero. Loopy BP plateaus near energy 48–50 regardless of
+budget — the oscillation-limited behavior of hard/loopy message passing on
+frustrated cyclic graphs, exactly the failure mode experiment 03 recorded for
+hard synchronous updates; projection's damped soft dynamics avoid it and keep
+descending. This is the first domain where projection shows **both** a quality
+win (here) and a density win (the 7.4× working-set edge from experiment 21).
+
+Caveats, stated plainly: the BP baseline is a basic damped min-sum, not a
+maximally message-scheduled BP; the frustration level (clash prob 0.5) is a
+single point, not a sweep; and instances are synthetic. Promotion of packing
+to a *claimed* SDK domain still requires real PDB packing instances against a
+field baseline (SCWRL / dead-end elimination). What is established here is a
+fair, paired, quality-at-equal-time advantage on frustrated synthetic packing —
+a strong enough signal to prioritize the real-data benchmark.
