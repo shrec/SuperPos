@@ -8,3 +8,7 @@ build/
 dist/
 *.egg-info/
 .DS_Store
+
+# live sqlite WAL/SHM sidecars (locked while AIWorkHub runs)
+*.sqlite-shm
+*.sqlite-wal

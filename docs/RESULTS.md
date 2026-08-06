@@ -880,6 +880,12 @@ look completely different:
 | residual search space | 10^0 (one per position) | **10^25 – 10^45** |
 | instances proved | 12/12 | **1/12** (1L2Y, 17 positions) |
 
+The corrected criterion was implemented twice — once as a direct loop and once
+vectorized over all (r, t) pairs — and the two agree exactly on this run
+(1/12 proved, the same optimum, the same per-method gaps), so the retraction
+rests on agreement between independent implementations rather than on a single
+rewrite.
+
 Only the smallest structure can be proved within the time limit. On it,
 projection, ICM and tuned BP all reach the proved optimum exactly and
 simulated annealing is 0.12% above — a single instance, so no verdict follows.

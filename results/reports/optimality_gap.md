@@ -1,3 +1,7 @@
+# Optimality gaps on real design instances (DEE + exact search)
+
+Dead-end elimination (Goldstein criterion) provably removes candidates that cannot appear in any global optimum; exact branch-and-bound then searches what survives. Where the search completed, the optimum is **proved** and every gap below is exact. Instances are the experiment-32 design family, restricted to <= 60 positions so proofs are feasible (q=16).
+
 ## Dead-end elimination
 
 | structure | positions | candidates | eliminated | remaining space | exact |
@@ -33,3 +37,5 @@
 - gap difference vs `bp-tuned`: +0.000 pp [+nan, +nan] -- **tie**
 
 ## Reading
+
+This converts every earlier relative comparison into an absolute one on the instances where a proof was obtained. If all methods sit within a fraction of a percent of the proved optimum, experiment 32's win is real but small in consequence; if the baselines leave a real gap that projection closes, the win matters absolutely. DEE also reports how much of the search space these instances actually contain once provably-bad candidates are removed, which is itself a statement about how hard the family is.
