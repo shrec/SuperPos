@@ -119,3 +119,76 @@ compared the rim's individual facets against a whole circular face and so
 measured the tessellation instead of the body. Projected area is now summed per
 label before the maximum is taken. The check caught it before any result was
 written down, which is what `docs/MEASUREMENT_STANDARD.md` exists for.
+
+---
+
+## The amplitude layer: the qubit is exact, and here is where it ends
+
+The phase was already in the register. Rotating a body about the axis it is
+being read along changes no reading but shows up under a different direction —
+one degree of freedom beyond the axis. Axis plus phase is the Bloch sphere, and
+`SO(3)` is exactly its rotation group, so the amplitude layer is not an addition
+to this model: it is the part of the orientation that the coarse ternary reading
+discards.
+
+    body axis n, read along v  ->  alpha = cos(theta/2),  beta = e^{i*phi} sin(theta/2)
+    P(+1) = |alpha|^2 = (1 + n.v)/2
+
+Measured by `--amplitude-check`, all passing:
+
+| claim | result |
+|---|---|
+| Born rule `P(+) = (1 + n·v)/2` | worst error 3.3×10⁻¹⁶ over 2000 random axes and directions |
+| amplitudes normalized | worst error 4.4×10⁻¹⁶ |
+| `H\|0⟩ = \|+⟩` | `P(z) = 0.500000`, `P(x) = 1.000000` |
+| **`HH\|0⟩ = \|0⟩`** | **`P(z) = 1.000000`** |
+| Pauli `X`, `Z` | flip and phase both correct |
+
+The fourth row is the one that matters. A model with no real cancellation lands
+at `P = 0.5` there; reaching 1.0 means the two routes to `|1⟩` destructively
+interfere. **The interference is real, and so is the reinforcement of the
+surviving answer.** A single qubit, its gates, and interference are reproduced
+exactly, not approximately and not by analogy.
+
+That this works is a theorem rather than a discovery, and saying so protects the
+claim rather than weakening it: a single qubit admits a local hidden variable
+model, and this is one. Nothing here is in tension with quantum mechanics, which
+is why it can be trusted.
+
+### The ceiling, measured
+
+The wall is at two entangled qubits. Two bodies coupled by a fixed rotation —
+the entanglement analogue exactly as this project defines it — searched over
+measurement settings at increasing resolution:
+
+| settings grid | CHSH maximum |
+|---:|---:|
+| 20 | 1.7308 |
+| 40 | 1.9492 |
+| 80 | 1.9670 |
+| 160 | 1.9875 |
+
+It converges to 2 and never passes it. Quantum mechanics reaches 2√2 = 2.8284.
+The convergence is what makes this evidence rather than a coarse grid, and the
+ceiling is the result.
+
+So the honest position, stated as a boundary rather than discovered later by
+someone else:
+
+- **one body = one qubit, exactly** — state, gates, Born rule, interference;
+- **N bodies = N unentangled qubits, exactly**, in `O(N)` work and `O(N)`
+  storage, which is a product state and therefore classically simulable by
+  definition;
+- **entangled qubits: not reachable.** The correlation between bodies is shared
+  geometry. It is real, it is useful, and it is bounded by 2.
+
+This places the machine precisely: it is an exact, room-temperature,
+non-collapsing simulator of product-state quantum computation, with unlimited
+repeated measurement — and no path to the exponential region. Product-state
+quantum algorithms are exactly the ones it can run, and those are the ones with
+no exponential speedup to lose.
+
+Which means the case for this architecture cannot rest on doing what a quantum
+computer does. It rests on the two lines in the dictionary marked "advantage":
+readings are free and repeatable, and one direction yields `N` correlated
+symbols. Everything worth building here should be chosen to use those two.

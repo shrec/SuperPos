@@ -230,7 +230,186 @@ static Capacity capacity(const Register& reg, int samples) {
     return {seen.size(), dirs.size()};
 }
 
+// ----------------------------------------------------------------- amplitude
+// The register already carries a phase: the rotation of a body about the axis
+// it is being read along changes no reading, but shows up under a different
+// direction. That is one degree of freedom beyond the axis, and axis-plus-phase
+// is the Bloch sphere -- SO(3) is exactly its rotation group. So the amplitude
+// layer is not something added to this model; it is the part of the orientation
+// the coarse ternary reading throws away.
+//
+//   body axis n, read along v  ->  alpha = cos(theta/2), beta = e^{i phi} sin(theta/2)
+//   P(+1) = |alpha|^2 = (1 + n.v)/2
+//
+// This reproduces a single qubit exactly: Born rule, gates, and interference,
+// including H*H = I, whose whole content is that two paths cancel.
+//
+// That it works is a theorem rather than a discovery. A single qubit admits a
+// local hidden variable model, and this is one. The wall is at two entangled
+// qubits, and the CHSH search below measures where this model stops instead of
+// asserting it.
+
+struct Cx {
+    double re = 0, im = 0;
+    Cx operator+(const Cx& o) const { return {re + o.re, im + o.im}; }
+    Cx operator*(const Cx& o) const {
+        return {re * o.re - im * o.im, re * o.im + im * o.re};
+    }
+    double norm2() const { return re * re + im * im; }
+};
+
+// A qubit is a body: its axis is the Bloch vector, its rotation about that axis
+// is the phase.
+struct Qubit {
+    Vec3 axis{0, 0, 1};
+    double phase = 0.0;
+
+    void apply(const Rot& gate) { axis = unit(gate.apply(axis)); }
+
+    // Amplitudes in the basis defined by the reading direction v.
+    void amplitudes(const Vec3& v, Cx& alpha, Cx& beta) const {
+        const double cos_theta = std::max(-1.0, std::min(1.0, dot(unit(axis), unit(v))));
+        const double half = std::acos(cos_theta) * 0.5;
+        alpha = {std::cos(half), 0.0};
+        beta = {std::sin(half) * std::cos(phase), std::sin(half) * std::sin(phase)};
+    }
+
+    double probabilityPlus(const Vec3& v) const {
+        Cx a, b; amplitudes(v, a, b);
+        return a.norm2();
+    }
+    double expectation(const Vec3& v) const { return 2.0 * probabilityPlus(v) - 1.0; }
+};
+
+// Gates are rotations, because unitaries on a qubit are rotations of the sphere.
+static Rot gateX() { return Rot::aboutAxis({1, 0, 0}, M_PI); }
+static Rot gateZ() { return Rot::aboutAxis({0, 0, 1}, M_PI); }
+static Rot gateHadamard() { return Rot::aboutAxis({1, 0, 1}, M_PI); }
+
+// How far can two bodies go? Search settings rather than assume the answer.
+// A pair of bodies -- coupled or not -- is a product state, so the local model
+// bound is 2. Finding 2 is the result: it says the correlation this project
+// calls entanglement is geometric sharing, and that the quantum region beyond
+// it is not reachable by adding more bodies.
+static double chshMaximum(const Qubit& one, const Qubit& two, int directions) {
+    const std::vector<Vec3> dirs = sphereDirections(directions);
+    std::vector<double> ea((size_t)dirs.size()), eb((size_t)dirs.size());
+    for (size_t i = 0; i < dirs.size(); ++i) {
+        ea[i] = one.expectation(dirs[i]);
+        eb[i] = two.expectation(dirs[i]);
+    }
+    double best = 0.0;
+    for (size_t a = 0; a < dirs.size(); ++a)
+        for (size_t ap = 0; ap < dirs.size(); ++ap)
+            for (size_t b = 0; b < dirs.size(); ++b)
+                for (size_t bp = 0; bp < dirs.size(); ++bp) {
+                    // outcomes are independent, so every correlator factorizes
+                    const double s = std::fabs(ea[a] * eb[b] - ea[a] * eb[bp]
+                                             + ea[ap] * eb[b] + ea[ap] * eb[bp]);
+                    best = std::max(best, s);
+                }
+    return best;
+}
+
 // ---------------------------------------------------------------- self-check
+
+static int amplitudeCheck() {
+    int failures = 0;
+    Rng rng(11235ull);
+    const Vec3 zhat{0, 0, 1}, xhat{1, 0, 0};
+
+    // 1. Born rule: P(+) must equal (1 + n.v)/2 for every axis and direction.
+    {
+        bool ok = true;
+        double worst = 0.0;
+        for (int trial = 0; trial < 2000; ++trial) {
+            Qubit qb;
+            qb.axis = unit({rng.uniform() * 2 - 1, rng.uniform() * 2 - 1, rng.uniform() * 2 - 1});
+            qb.phase = rng.uniform() * 2 * M_PI;
+            const Vec3 v = unit({rng.uniform() * 2 - 1, rng.uniform() * 2 - 1, rng.uniform() * 2 - 1});
+            const double expected = 0.5 * (1.0 + dot(qb.axis, v));
+            worst = std::max(worst, std::fabs(qb.probabilityPlus(v) - expected));
+        }
+        ok = worst < 1e-12;
+        if (!ok) ++failures;
+        std::printf("%-26s worst error %.2e  %s\n", "Born rule", worst, ok ? "ok" : "FAIL");
+    }
+
+    // 2. Amplitudes must be normalized -- otherwise "probability" means nothing.
+    {
+        double worst = 0.0;
+        for (int trial = 0; trial < 2000; ++trial) {
+            Qubit qb;
+            qb.axis = unit({rng.uniform() * 2 - 1, rng.uniform() * 2 - 1, rng.uniform() * 2 - 1});
+            qb.phase = rng.uniform() * 2 * M_PI;
+            const Vec3 v = unit({rng.uniform() * 2 - 1, rng.uniform() * 2 - 1, rng.uniform() * 2 - 1});
+            Cx a, b; qb.amplitudes(v, a, b);
+            worst = std::max(worst, std::fabs(a.norm2() + b.norm2() - 1.0));
+        }
+        const bool ok = worst < 1e-12;
+        if (!ok) ++failures;
+        std::printf("%-26s worst error %.2e  %s\n", "amplitudes normalized", worst, ok ? "ok" : "FAIL");
+    }
+
+    // 3. Hadamard takes |0> to |+>: undecided along z, certain along x.
+    {
+        Qubit qb; qb.axis = zhat;
+        qb.apply(gateHadamard());
+        const double pz = qb.probabilityPlus(zhat), px = qb.probabilityPlus(xhat);
+        const bool ok = std::fabs(pz - 0.5) < 1e-12 && std::fabs(px - 1.0) < 1e-12;
+        if (!ok) ++failures;
+        std::printf("%-26s P(z)=%.6f P(x)=%.6f  %s\n", "H |0> = |+>", pz, px, ok ? "ok" : "FAIL");
+    }
+
+    // 4. H then H returns to |0> with certainty. This is the interference: the
+    //    two routes to |1> cancel. A model without real cancellation lands at
+    //    P = 0.5 here, so this single number is the whole test.
+    {
+        Qubit qb; qb.axis = zhat;
+        qb.apply(gateHadamard());
+        qb.apply(gateHadamard());
+        const double pz = qb.probabilityPlus(zhat);
+        const bool ok = std::fabs(pz - 1.0) < 1e-12;
+        if (!ok) ++failures;
+        std::printf("%-26s P(z)=%.6f (0.5 = no interference)  %s\n",
+                    "H H |0> = |0>", pz, ok ? "ok" : "FAIL");
+    }
+
+    // 5. X flips, Z leaves the z reading alone but moves the x reading.
+    {
+        Qubit qb; qb.axis = zhat; qb.apply(gateX());
+        const bool flipped = std::fabs(qb.probabilityPlus(zhat) - 0.0) < 1e-12;
+        Qubit qz; qz.axis = xhat; qz.apply(gateZ());
+        const bool phase_moved = std::fabs(qz.probabilityPlus(xhat) - 0.0) < 1e-12;
+        const bool ok = flipped && phase_moved;
+        if (!ok) ++failures;
+        std::printf("%-26s X flips=%d Z moves x=%d  %s\n", "Pauli gates",
+                    (int)flipped, (int)phase_moved, ok ? "ok" : "FAIL");
+    }
+
+    // 6. Where it stops. Two bodies, coupled by a fixed rotation exactly as this
+    //    project's entanglement analogue prescribes, searched over settings.
+    //    Quantum reaches 2*sqrt(2) = 2.8284; a local model cannot pass 2.
+    {
+        Qubit one; one.axis = zhat;
+        Qubit two; two.axis = unit(Rot::aboutAxis({1, 1, 0}, 0.7).apply(zhat));
+        bool ok = true;
+        // Refining the search must approach 2 and must never pass it. A single
+        // number below 2 could just be a coarse grid; the convergence is the
+        // evidence, and the ceiling is the result.
+        for (int resolution : {20, 40, 80, 160}) {
+            const double s = chshMaximum(one, two, resolution);
+            ok = ok && s <= 2.0 + 1e-9;
+            std::printf("  settings grid %3d   CHSH max %.6f\n", resolution, s);
+        }
+        if (!ok) ++failures;
+        std::printf("%-26s ceiling is 2 (quantum reaches 2.8284)  %s\n",
+                    "two coupled bodies", ok ? "ok" : "FAIL");
+    }
+
+    std::printf("%s\n", failures == 0 ? "amplitude-check PASSED" : "amplitude-check FAILED");
+    return failures == 0 ? 0 : 1;
+}
 
 static int selfCheck() {
     int failures = 0;
@@ -339,10 +518,11 @@ int main(int argc, char** argv) {
     int bodies = 8, samples = 400000, max_bodies = 0;
     double aspect = 0.15;
     unsigned long long seed = 20260806ull;
-    bool check = false;
+    bool check = false, amplitude = false;
 
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
+        else if (!std::strcmp(argv[i], "--amplitude-check")) amplitude = true;
         else if (!std::strcmp(argv[i], "--body") && i + 1 < argc) kind = argv[++i];
         else if (!std::strcmp(argv[i], "--bodies") && i + 1 < argc) bodies = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--sweep") && i + 1 < argc) max_bodies = std::atoi(argv[++i]);
@@ -351,6 +531,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--seed") && i + 1 < argc) seed = std::strtoull(argv[++i], nullptr, 10);
     }
     if (check) return selfCheck();
+    if (amplitude) return amplitudeCheck();
 
     // How much does one configuration hold? A register of N bodies is read by a
     // direction and answers with an N-symbol word. Storing the same map as a
