@@ -1,0 +1,187 @@
+# Research queue
+
+Open threads, recorded so the work survives the session that produced it. Each
+item states what is to be measured and what would count as an answer, because
+an item that cannot fail is not an experiment.
+
+Ordered by what most changes the project's standing, not by how interesting it
+is. Items 1–3 concern claims already made; items 4–6 are new directions.
+
+---
+
+## 1. Compiled CPU annealing baseline — the most important open item
+
+**Why.** Every CPU comparison in this repository ran the projection solver as
+vectorized NumPy against simulated annealing and ICM written as Python loops.
+Matched wall-clock does not correct for one side being interpreted. The GPU
+comparison — both compiled — favours projection at short and mid budgets, so
+the CPU results are *unconfirmed*, not shown wrong; confirming them needs
+baselines of comparable implementation quality.
+
+**Measure.** Port simulated annealing and multi-start ICM to the same C++
+quality as the projection kernel, then re-run the anytime comparison on the
+frustrated-packing and protein-design families.
+
+**Answer.** Either the CPU verdicts hold under fair implementation, or the
+affected experiments (22, 23, 26, 30, 31, 32) must be restated against
+annealing.
+
+---
+
+## 2. Symmetry: measure it, then exploit or break it
+
+**Why.** Symmetry cuts both ways here and the two directions land on opposite
+instance families. Where the energy is invariant under permuting states — Potts
+and colouring, where any relabelling of colours gives an equivalent solution —
+the solution space carries `q!` redundant copies (2×10¹³ at q=16), and symmetry
+breaking removes them. But a symmetric landscape also has a symmetric fixed
+point where every belief is equal, which is exactly where soft relaxation
+stalls; the generators already add a small random field to avoid it. Real
+packing and design instances have almost no symmetry, because every rotamer and
+amino acid is geometrically distinct — which is the heterogeneity experiment 30
+identified as the discriminator.
+
+So symmetry is present precisely on the families this method *loses* on, and
+absent where it wins.
+
+**Measure.** Automorphism group size and orbit counts for the instance families
+in use; then a symmetry-broken Potts variant against the same baselines.
+
+**Answer.** Either symmetry breaking rescues the Potts/MaxCut family (where we
+currently tie or lose), or it does not and the loss there is not a symmetry
+artifact.
+
+---
+
+## 3. Permutation factors on the GPU
+
+**Why.** The CUDA kernel is at 96% of DRAM throughput with zero divergence and
+95% occupancy, so instruction-level work is exhausted; the only remaining lever
+is moving less data. Permutation factors store `q` integers instead of `q²`
+floats — 59× smaller at the dodecahedron's q=60 (experiment 27). The fused
+kernel also lost to the scatter kernel *because* dense tables dominate traffic;
+with permutation factors that trade should reverse.
+
+**Measure.** Port `permutation_solver` to CUDA, compare against the dense
+kernel, and re-run the fused-versus-scatter comparison in that representation.
+
+**Answer.** A recorded prediction to confirm or refute: permutation factors
+should make fusion win.
+
+---
+
+## 4. Body geometries: spiral, cone, helix
+
+**Why.** Everything measured so far uses one topology family — a chain plus
+random long-range contacts. But the project's original thesis is that the
+*body* and its arrangement determine what projections are available, and
+experiment 27 already showed that a body's structure (the dodecahedron's
+rotation group) changes both representation cost and solver behaviour. The
+arrangement of bodies in space is the same question one level up.
+
+**Build and measure.**
+
+- **Spiral / helix** — bodies on a helical path, so each body has near
+  neighbours along the strand and periodic contacts across turns. This is a
+  bounded-width structure: its separator should stay small (see experiment 37),
+  which predicts that exact methods remain feasible where the packing graphs
+  are hopeless.
+- **DNA-like double strand** — two coupled helices with rung couplings between
+  them. Adds a second interaction scale and a natural pairing constraint;
+  the interesting question is whether the two-strand coupling creates
+  frustration that a single strand does not.
+- **Cone / stacked rings** — rings of decreasing size, so degree varies
+  systematically along the axis. This is the cleanest way to vary local density
+  *within one instance* rather than across instances, which none of the current
+  generators do.
+
+For each: separator and treewidth (experiment 37's method), heterogeneity and
+frustration descriptors, and the anytime comparison against the baselines.
+
+**Answer.** Whether topology alone moves the verdict at fixed q, fixed density
+and fixed table statistics. If it does, arrangement is a design variable and not
+just a source of instances; if it does not, the discriminator remains
+heterogeneity plus frustration and geometry is neutral.
+
+---
+
+## 5. A second real domain
+
+**Why.** One real-data win (protein design) on one family. The risk is that it
+is protein-specific.
+
+**Measure.** Frequency assignment (CELAR/FAP) — real, public, with genuinely
+heterogeneous per-pair interference tables and known best values. Same harness,
+same three verdicts.
+
+**Answer.** Either the win generalizes across unrelated real domains, or it is
+domain-specific and should be described that way.
+
+---
+
+## 6. Exact bounds beyond singles DEE
+
+**Why.** Experiment 33's absolute optimality claims were retracted; with sound
+dead-end elimination only the 17-position structure could be proved, and the
+residual space is 10²⁵–10⁴⁵. Without bounds, every comparison stays relative.
+
+**Measure.** Pairs elimination, split-DEE, or an ILP/MPLP dual bound, to get a
+lower bound rather than a proof.
+
+**Answer.** A number for how far every method sits from optimal on real
+instances — which is what turns relative wins into absolute ones.
+
+---
+
+## Housekeeping carried forward
+
+- Restructure `cpp/nspc_projection_cuda.cu` into header-only `.cuh` plus a thin
+  driver, matching the UltrafastSecp256k1 layout (`include/`, `src/`, `bench/`).
+- `sdk/nspc-cpu` and `sdk/nspc-cuda` are still README-only; the kernels live in
+  `cpp/` and should move once the header split happens.
+
+---
+
+## 7. One geometry, many shapes — and the prediction it makes
+
+**The observation.** Every domain touched in this repository — packing, design,
+colouring, MaxCut, Potts, spin glass, sense disambiguation — lowers to the same
+object: a factor graph over q-state variables with an energy. That is literally
+the IR. But there is a sharper statement available, and it is an exact
+identity rather than an analogy:
+
+> every one of these problems is the minimization of a linear functional over
+> the **marginal polytope**, and its solution is a vertex of that polytope.
+
+**What this reframes.** The methods compared throughout this repository are not
+different algorithms for different problems. They are different *approximations
+of the same polytope*:
+
+| method | works in | consequence |
+|---|---|---|
+| projection (ours) | **inner** approximation — product distributions | always feasible, non-convex; cannot diverge, can stall |
+| loopy BP | **outer** approximation — local consistency polytope | can be inconsistent → oscillation |
+| SA / ICM | walks the vertices | local moves, blocked by barriers |
+
+This is not decoration: it retro-explains the measurements. BP's oscillation on
+frustrated cycles (experiments 03, 22–23) and its outright collapse on real
+MaxCut (experiment 29) are what an outer relaxation does when it leaves the
+region where a consistent solution exists. Our method never oscillates because
+an inner approximation cannot leave it — and stalls instead, which is the
+failure mode we actually observe.
+
+**The prediction, which is what makes this an item and not a remark.** If the
+advantage comes from working inside rather than outside, it should appear
+exactly where the outer approximation fails. That is measurable: compute BP's
+local-consistency violation on each instance and test whether it predicts the
+projection-minus-BP margin.
+
+**Answer.** Either the violation predicts the margin — in which case this is
+the law experiment 34 failed to find, with the right variable, and it would also
+say *why* rather than only *when* — or it does not, and the unifying picture
+stays a description rather than a predictor.
+
+Note this is a sharper hypothesis than experiment 34's: that one used static
+descriptors of the tables (heterogeneity, frustration) and found no signal
+(7/23 sign, correlation −0.273). This one uses a property of the *relaxation*,
+which is closer to the mechanism.
