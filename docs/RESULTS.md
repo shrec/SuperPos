@@ -1412,3 +1412,101 @@ but that **the implemented exact solver does not exploit treewidth at all** —
 DEE plus branch-and-bound is a pruning search, not a tree decomposition.
 Realizing the prediction needs bucket elimination or a junction tree, which is
 now the concrete route to the first proven optima on a real geometry family.
+
+---
+
+## Experiment 39 — the compiled fair harness, and the retraction it forces
+
+Research-queue item 1 was the most important open question in this repository:
+every CPU comparison here ran the projection solver as vectorized NumPy against
+simulated annealing and ICM written as Python loops, so none of the CPU verdicts
+were confirmed. `cpp/nspc_fair_bench.cpp` closes that item. All four methods are
+implemented in one language, sharing one model generator, one CSR adjacency, one
+PRNG, one energy function and one timer, and none is hand-vectorized.
+
+The answer is that **the CPU verdicts do not survive.** Two separate confounds
+were removed, and each moved the result on its own.
+
+### First confound: the language
+
+Compiled, at matched wall-clock, on the same geometry families as experiment 38:
+
+| geometry | projection | annealing | icm | bp | at ~2.0 ms |
+|---|---:|---:|---:|---:|:--|
+| random | 8.27 | **7.00** | 11.55 | 43.27 | annealing ahead |
+| helix | 9.72 | **8.14** | 12.88 | 37.93 | annealing ahead |
+| dna | 8.27 | **7.00** | 11.55 | 43.27 | annealing ahead |
+| cone | 26.57 | 26.74 | 29.05 | 80.70 | tie |
+| cylinder | 27.67 | **27.15** | 30.10 | 80.53 | tie |
+| cylinder-interior | 16.51 | **15.50** | 19.75 | 68.62 | annealing ahead |
+| ellipsoid | 20.99 | **20.95** | 24.60 | 65.46 | tie |
+
+Experiment 38 reported projection ahead of annealing by 2.2–4.1 energy on these
+same families. Compiled, that margin is gone: annealing is level or ahead
+everywhere. The margin was the interpreter, exactly as queue item 1 suspected.
+
+Only the ranking against ICM and BP survives — projection beats both on every
+geometry, and BP remains far behind on all of them.
+
+### Second confound: the question being asked
+
+The table above is still a fixed-work comparison, and a fixed-work comparison
+cannot report failure. Re-run as time-to-solution — target set at a stated gap
+above the best value *any* method reaches at large budget, every method starting
+from a measured-equal base budget and doubling on failure, wasted attempts
+charged — the picture changes again and much harder. Twelve instances per
+geometry, 200 ms deadline, 5% gap:
+
+| geometry | projection solved | annealing solved | icm solved | bp solved |
+|---|---:|---:|---:|---:|
+| random | 5/12 | **12/12** | 1/12 | 0/12 |
+| helix | 7/12 | **12/12** | 0/12 | 0/12 |
+| dna | 5/12 | **12/12** | 1/12 | 0/12 |
+| cone | 10/12 | **12/12** | 3/12 | 0/12 |
+| cylinder | 8/12 | **12/12** | 3/12 | 0/12 |
+| cylinder-interior | 10/12 | **12/12** | 1/12 | 0/12 |
+| ellipsoid | 9/12 | **12/12** | 4/12 | 1/12 |
+
+PAR10 — unsolved instances charged ten deadlines, so no method can look fast by
+failing — separates them by two to three orders of magnitude: annealing 2.7–9.3
+ms against projection 340–1173 ms. And the third axis goes the same way:
+
+| method | working-set bytes at n=72, q=8 | relative |
+|---|---:|---:|
+| annealing | 576 | 1× |
+| icm | 640 | 1.1× |
+| projection | 9,856 | **17×** |
+| bp | 32,608–42,848 | 57–74× |
+
+This is the axis the project was counting on. The hoped-for shape was "slightly
+slower, far cheaper in memory"; the measured shape is the reverse — projection
+is slower to solution, solves fewer instances, and costs 17× the memory, because
+it carries dense beliefs and per-variable accumulators where annealing carries
+one integer per variable.
+
+At a 2% gap the ordering is unchanged.
+
+### What is retracted and what is not
+
+**Retracted:** every CPU claim of projection beating simulated annealing on
+synthetic families — experiments 22, 23, 26, 30, 38. Those margins are
+attributable to comparing compiled NumPy against interpreted loops, and they do
+not reproduce when both are compiled.
+
+**Not retracted, but now unconfirmed:** the real-data result (experiment 32,
+protein design) and the real-data tie (experiment 31, PDB packing). Those
+families are not in the C++ harness yet, and it would be as wrong to retract
+them on untested grounds as it was to publish the synthetic ones on untested
+ones. Porting the protein-design generator is now the highest-value open item,
+because it is the only place a win might survive.
+
+**Unaffected:** projection over ICM and BP, which holds under both protocols and
+in compiled form; the structural results of experiments 27, 37 and 38 (treewidth,
+separators, geometry moving instances between complexity classes), which measure
+properties of the problems and not of any implementation; and the GPU results,
+which were compiled on both sides — though those used the fixed-work protocol
+and should be re-run against time-to-solution.
+
+The methodology that was supposed to catch this is now written down as
+`docs/MEASUREMENT_STANDARD.md`, together with the three occasions on which it
+was violated.

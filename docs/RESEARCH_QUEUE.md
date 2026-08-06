@@ -9,22 +9,26 @@ is. Items 1–3 concern claims already made; items 4–6 are new directions.
 
 ---
 
-## 1. Compiled CPU annealing baseline — the most important open item
+## 1. Compiled CPU annealing baseline — CLOSED, and the answer was negative
 
-**Why.** Every CPU comparison in this repository ran the projection solver as
-vectorized NumPy against simulated annealing and ICM written as Python loops.
-Matched wall-clock does not correct for one side being interpreted. The GPU
-comparison — both compiled — favours projection at short and mid budgets, so
-the CPU results are *unconfirmed*, not shown wrong; confirming them needs
-baselines of comparable implementation quality.
+**Answered by experiment 39** (`cpp/nspc_fair_bench.cpp`). The CPU verdicts do
+not hold. Compiled at matched wall-clock, annealing is level or ahead of
+projection on every synthetic geometry family; measured as time-to-solution it
+solves 12/12 instances everywhere against projection's 5–10/12, at two to three
+orders of magnitude better PAR10 and 17× less memory. Experiments 22, 23, 26,
+30 and 38 are retracted on their CPU-versus-annealing claims.
 
-**Measure.** Port simulated annealing and multi-start ICM to the same C++
-quality as the projection kernel, then re-run the anytime comparison on the
-frustrated-packing and protein-design families.
+**What replaces it — port the real-data families to the compiled harness.** The
+protein-design win (experiment 32) and the PDB packing tie (experiment 31) are
+the only CPU results not yet re-tested, because their generators are Python-only.
+They are neither confirmed nor retracted, and this is now the highest-value open
+item in the repository: it is the one place a CPU win might survive.
 
-**Answer.** Either the CPU verdicts hold under fair implementation, or the
-affected experiments (22, 23, 26, 30, 31, 32) must be restated against
-annealing.
+**Answer.** Either the real-data win reproduces in the compiled time-to-solution
+harness — in which case the honest claim becomes "no advantage on synthetic
+instances, advantage on real heterogeneous ones", which is what experiment 30's
+heterogeneity discriminator already predicted — or it does not, and the CPU story
+closes entirely and the project's case rests on the GPU and on structure.
 
 ---
 
