@@ -1272,3 +1272,49 @@ it is neither to trust it nor to distrust it but to read the SASS: on this
 kernel it had already won the addressing argument and lost the unrolling one.
 Source-level "optimizations" that are not verified at that level are as likely
 to be theatre as improvement — this one was.
+
+## Why not split the space and meet in the middle?
+
+Splitting the variables in half and solving from both ends is a real method,
+not a naive idea: it is meet-in-the-middle, and its general form — tree
+decomposition, junction tree, bucket elimination — is the standard *exact*
+algorithm for factor graphs. So the question is not whether it applies but what
+it costs.
+
+The cost is not set by the number of variables. It is set by the **separator**:
+the variables the two halves share. Each half's optimum depends on how the
+separator is assigned, so every one of its `q^|separator|` assignments must be
+enumerated before either side can be solved. The best separator achievable over
+all decompositions is the treewidth, and exact inference costs `q^(treewidth+1)`.
+
+Measured on the instances this repository actually uses (experiment 37 —
+spectral bisection for the literal "cut it in half" plan, min-fill elimination
+for the treewidth bound):
+
+| instance | vars | q | bisection separator | cost | treewidth bound | cost |
+|---|---:|---:|---:|---:|---:|---:|
+| synthetic frustrated packing | 80 | 8 | 30 | 10²⁷ | 27 | 10²⁵ |
+| protein design 1AKI | 117 | 16 | 25 | 10³⁰ | 29 | 10³⁶ |
+| protein design 1BDD | 59 | 16 | 15 | 10¹⁸ | 15 | 10¹⁹ |
+| protein design 1CRN | 42 | 16 | 10 | 10¹² | 12 | 10¹⁶ |
+
+**The separator, not the variable count, is the wall.** A balanced split of a
+117-residue design instance leaves 25 shared variables, and enumerating their
+10³⁰ assignments is worse than brute-forcing many smaller problems outright.
+The treewidth bound says the same about the best possible decomposition rather
+than one particular cut.
+
+This is the same wall experiment 33 hit from the other side: after sound
+dead-end elimination the residual space was 10²⁵–10⁴⁵ and only the
+17-position structure could be proved. Both measurements are describing one
+property of these graphs — long-range contacts destroy any small separator.
+
+Where the idea does work is where the separator is small by construction:
+chains and trees (separator 1), grids of bounded width, and the linear-chain
+phase constructions of experiments 12–13, whose *constant bond dimension* is
+precisely the statement that their separator does not grow with length. That is
+the honest general rule — **sparse structure, not a cleverer choice of which end
+to start from, is what makes meeting in the middle affordable** — and it is also
+why these instances are worth attacking heuristically at all: a graph with a
+small separator would simply be solved exactly, and there would be nothing to
+benchmark.
