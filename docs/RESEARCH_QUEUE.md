@@ -185,3 +185,54 @@ Note this is a sharper hypothesis than experiment 34's: that one used static
 descriptors of the tables (heterogeneity, frustration) and found no signal
 (7/23 sign, correlation −0.273). This one uses a property of the *relaxation*,
 which is closer to the mechanism.
+
+---
+
+## 8. Each problem is a different body, and solving is a path inside it
+
+**Sharper than item 7.** Item 7 said "one geometry, many shapes"; that
+understates it. The marginal polytope `M(G)` is a *specific body* for a
+specific problem: its vertices are the `q^N` assignments and its facets,
+dimension and vertex structure are determined by the graph. A different problem
+is a different body, not a different region of one body.
+
+And solving is motion inside it. The belief vector at each round is a point in
+that polytope; a run is a **curve** from near the barycenter to a vertex. The
+three method families draw three different kinds of curve in the same body:
+
+- **projection** — a smooth interior path, annealed from the barycenter toward
+  a vertex, confined to the product manifold;
+- **loopy BP** — a path in the outer relaxation, which can leave the true
+  polytope entirely; leaving it *is* the oscillation measured in experiments
+  03, 22–23 and 29;
+- **SA / ICM** — a walk on the vertices and edges of the body itself.
+
+Everything measured in this repository turns out to be a property of that body:
+separator and treewidth describe how thin its structure is (bounded treewidth
+means polynomially many facets, hence exact solvability — experiment 37);
+frustration describes how far the optimal vertex sits from the barycenter;
+heterogeneity describes whether the facets resemble each other.
+
+**What has never been recorded: the trajectory itself.** If a run is a curve,
+the curve is data. Measurable, with the solvers already built:
+
+- path length in belief space, and how it scales with instance difficulty;
+- curvature or directness — whether the path goes straight to its vertex or
+  detours;
+- whether independent restarts converge into the same region (basin structure)
+  or spread out;
+- where along the path the final assignment is effectively decided.
+
+**The prediction worth testing.** Experiment 34 looked for a law in *static*
+descriptors of the model and found nothing (7/23 sign, correlation −0.273). The
+trajectory is a property of the *dynamics*, one step closer to the mechanism.
+If trajectory geometry predicts the projection-minus-baseline margin where
+static descriptors did not, that is the law — and unlike a fitted correlation it
+would carry an explanation, because the same curve is what the method actually
+does.
+
+**Answer.** Either some trajectory statistic predicts the margin out of sample,
+or it does not and the honest conclusion is that outcome is not predictable from
+the run either — which would itself be worth knowing, because it would mean the
+advantage is decided by the landscape and not by anything observable in the
+solve.
