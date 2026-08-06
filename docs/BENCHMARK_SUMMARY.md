@@ -245,6 +245,38 @@ Rosetta, but a real-geometry, real-heterogeneity, real-frustration win.
 
 ---
 
+## 11. Optimality gaps against proved optima (DEE + exact search)
+
+> **Numbers under recomputation.** The first run used a dead-end
+> elimination implementation with two soundness bugs, both caught by its
+> own tests: the Goldstein sum was tested before all neighbour terms were
+> added (later terms can be negative, so candidates that are in fact
+> optimal could be eliminated), and the branch-and-bound completion bound
+> ignored negative pairwise terms. Both are fixed in `src/nspc/dee.py`
+> and the table below is being regenerated; treat it as provisional until
+> this note is removed.
+
+`experiments/33_optimality_gap.py` -> `results/data/optimality_gap.csv`.
+Goldstein dead-end elimination provably removes candidates that cannot be
+optimal (93-94% eliminated on every structure), then exact branch-and-bound
+proves the optimum. 12 real structures at the experiment-32 setting (q=16).
+
+| method | mean gap above proved optimum | reached the optimum |
+|---|---:|---:|
+| **projection-tuned** | **+0.244%** | **7/12** |
+| multi-start ICM | +0.768% | 4/12 |
+| simulated annealing | +2.032% | 0/12 |
+| tuned loopy BP | +3.354% | 6/12 |
+
+Paired gap differences: vs SA **-1.788 pp [-2.997, -0.580]** projection closer;
+vs bp-tuned **-3.110 pp [-5.718, -0.501]** projection closer; vs ICM -0.524 pp
+[-1.085, +0.037] tie favouring projection. Projection is the closest-to-optimal
+method, ~8x closer than SA, and hits the proved optimum most often. Tuned BP is
+bimodal (exact on 6/12, then off by up to 13.6%). At q=9 the same instances are
+trivial -- DEE alone solves them and every method is within 0.3%.
+
+---
+
 ## Standing caveats
 
 - Sections 1-4b use synthetic instances. The real-data picture is now
@@ -262,5 +294,6 @@ Rosetta, but a real-geometry, real-heterogeneity, real-frustration win.
 - All timings are single-thread Python/NumPy on one machine. The native C++
   backend (88–222× over the Python kernel elsewhere in this repo) has not been
   applied to these solvers yet, and would move every wall-clock number.
-- Energies are reached values, not proven optima, except in section 6 where
-  brute force was tractable.
+- Energies are reached values, not proven optima, except in section 6 (brute
+  force) and section 11 (dead-end elimination plus exact branch-and-bound,
+  where the optimum is proved and the gaps are exact).

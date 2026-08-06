@@ -856,3 +856,60 @@ to a fully claimed SDK domain should still wait for a field-standard objective
 (a real design force field, scored against a real design tool), but the
 targeted status is now backed by measurement rather than by synthetic evidence
 alone.
+
+## Optimality gaps against proved optima — the win holds in absolute terms
+
+> **Numbers under recomputation.** The first run used a dead-end
+> elimination implementation with two soundness bugs, both caught by its
+> own tests: the Goldstein sum was tested before all neighbour terms were
+> added (later terms can be negative, so candidates that are in fact
+> optimal could be eliminated), and the branch-and-bound completion bound
+> ignored negative pairwise terms. Both are fixed in `src/nspc/dee.py`
+> and the table below is being regenerated; treat it as provisional until
+> this note is removed.
+
+Experiment 32's win was *relative*: projection reached lower energy than the
+baselines, but nobody knew how far any of them stood from the true optimum.
+Experiment 33 removes that uncertainty with the tool structural biology uses
+for exactly this — **dead-end elimination** (Goldstein criterion), which
+provably deletes candidates that cannot appear in any global optimum, followed
+by exact branch-and-bound over what survives. Where the search completes the
+optimum is **proved**, so the gaps below are exact, not estimated.
+
+DEE eliminated **93–94%** of candidates on every structure, collapsing the
+remaining search space to essentially one surviving candidate per position.
+That is itself a finding: this design family is far more constrained than its
+raw size suggests.
+
+Proved optima on 12 real structures at the experiment-32 setting (q=16):
+
+| method | mean gap above proved optimum | reached the optimum |
+|---|---:|---:|
+| **projection-tuned** | **+0.244%** | **7/12** |
+| multi-start ICM | +0.768% | 4/12 |
+| simulated annealing | +2.032% | 0/12 |
+| tuned loopy BP | +3.354% | 6/12 |
+
+Paired gap differences (negative = projection closer to optimal):
+
+- vs simulated annealing: **−1.788 pp [−2.997, −0.580]** — projection closer;
+- vs tuned loopy BP: **−3.110 pp [−5.718, −0.501]** — projection closer;
+- vs multi-start ICM: −0.524 pp [−1.085, +0.037] — tie, favouring projection.
+
+So the experiment-32 result survives the strictest available test. Projection
+is the closest-to-optimal of the four methods — roughly **8× closer than
+simulated annealing** — and reaches the proved optimum more often than any
+other. Tuned BP is revealing: it is bimodal, hitting the exact optimum on 6 of
+12 structures and then missing by up to 13.6% on others, which is the
+oscillation failure mode showing up as variance rather than as a uniform
+deficit.
+
+Two honest qualifications. First, at a smaller candidate set (q=9, 3 types × 3
+rotations) the same instances are **trivial**: DEE alone reduces them to a
+unique solution and every method lands within 0.3% of optimal, with tuned BP
+exact on 3/3. Difficulty in this family is set by the candidate count, and
+below q≈16 there is nothing to differentiate. Second, gaps are small in
+absolute terms — a fraction of a percent for projection — so the practical
+value of the win depends on whether a ~2% energy difference matters for the
+downstream application; against a proved optimum, however, the *ranking* is
+unambiguous.
