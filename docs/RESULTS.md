@@ -907,3 +907,45 @@ Establishing real optimality gaps on this family would need a stronger exact
 approach than Goldstein singles plus branch-and-bound — pairs elimination,
 split-DEE, or an ILP/MPLP dual bound. That is the honest open item.
 
+
+## An advantage law: attempted, and it failed
+
+The domain verdicts in this repository were all obtained by running the
+benchmark, which says where the method won but not where it will win next.
+Experiment 34 attempted the missing law: predict the advantage from descriptors
+computed from the instance *without solving it* (`src/nspc/descriptors.py` —
+heterogeneity, frustration, tension, density), fit on a synthetic grid only,
+then test on real families the fit never saw.
+
+**It failed, decisively.**
+
+| | value |
+|---|---:|
+| fit R² on the synthetic grid | 0.110 |
+| held-out instances (real Potts, MaxCut, packing, design) | 23 |
+| **sign predicted correctly** | **7/23** |
+| correlation predicted vs measured | **−0.273** |
+| held-out R² | **−2.614** |
+
+Predicting the sign correctly 7 times in 23 is worse than a coin flip, and a
+negative correlation means the law is not merely uninformative but
+anti-correlated on this held-out set. Even on its own training grid it
+explained 11% of the variance.
+
+Two things this rules out and one it suggests:
+
+- **Ruled out:** that heterogeneity and frustration — the two properties
+  experiments 30 and 31 identified — are *sufficient* to predict advantage.
+  They were established as necessary by controlled sweeps, and that stands; but
+  as a quantitative predictor across families they carry almost no signal.
+- **Ruled out:** an admission test for new domains based on these descriptors.
+  A rule that mispredicts the sign two times in three cannot gate anything.
+- **Suggested:** the descriptors are measured per-instance averages, while the
+  advantage plausibly depends on *landscape* properties — barrier structure,
+  basin sizes, the correlation between local and global optima — which no
+  cheap static statistic of the tables captures. Recovering a law would mean
+  descriptors of the search landscape, not of the model.
+
+The honest position is therefore unchanged from before the attempt: this method
+has one real-data win on one family, and no validated way to predict where the
+next one will be. Domain selection remains empirical.
