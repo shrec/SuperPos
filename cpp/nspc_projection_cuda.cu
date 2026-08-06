@@ -185,6 +185,74 @@ __global__ void updateBeliefsT(float* __restrict__ beliefs,
     }
 }
 
+// ============================================================================
+// Baseline: simulated annealing on GPU
+// ============================================================================
+// Included so the parallelism comparison is measured on the same device, the
+// same instances and the same clock rather than argued from structure. One
+// thread owns one instance and runs a single-flip Metropolis chain: that is the
+// only parallelism single-flip search has, because every proposal is evaluated
+// against the state the previous proposal wrote.
+//
+// The accept/reject test is a genuine data-dependent branch, so warps diverge.
+// That is not a flaw in this implementation, it is the algorithm, and it is the
+// property the profiler is meant to expose.
+
+__device__ __forceinline__ unsigned xorshift32(unsigned& state) {
+    state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+    return state;
+}
+__device__ __forceinline__ float unitFloat(unsigned& state) {
+    return (xorshift32(state) >> 8) * (1.0f / 16777216.0f);
+}
+
+template <int Q>
+__global__ void annealKernel(int* __restrict__ states,
+                             const float* __restrict__ unary,
+                             const float* __restrict__ tables,
+                             const int* __restrict__ row_start,
+                             const int* __restrict__ nbr_edge,
+                             const int* __restrict__ nbr_node,
+                             const unsigned char* __restrict__ nbr_is_left,
+                             float t_start, float t_end,
+                             int B, int N, int sweeps, unsigned seed) {
+    int b = blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= B) return;
+    unsigned rng = seed ^ (unsigned)(b * 2654435761u);
+
+    for (int v = 0; v < N; ++v)
+        states[(size_t)v * B + b] = (int)(unitFloat(rng) * Q) % Q;
+
+    for (int sweep = 0; sweep < sweeps; ++sweep) {
+        const float fraction = (sweeps > 1) ? (float)sweep / (float)(sweeps - 1) : 0.0f;
+        const float inv_t = 1.0f / (t_start * __powf(t_end / t_start, fraction));
+
+        for (int v = 0; v < N; ++v) {
+            const int current = states[(size_t)v * B + b];
+            int proposed = (int)(unitFloat(rng) * (Q - 1));
+            proposed += (proposed >= current) ? 1 : 0;
+
+            float delta = unary[beliefIndex(v, proposed, b, Q, B)]
+                        - unary[beliefIndex(v, current, b, Q, B)];
+            const int begin = row_start[v], end = row_start[v + 1];
+            for (int k = begin; k < end; ++k) {
+                const int e = nbr_edge[k];
+                const int su = states[(size_t)nbr_node[k] * B + b];
+                if (nbr_is_left[k]) {
+                    delta += tables[tableIndex(e, proposed, su, b, Q, B)]
+                           - tables[tableIndex(e, current, su, b, Q, B)];
+                } else {
+                    delta += tables[tableIndex(e, su, proposed, b, Q, B)]
+                           - tables[tableIndex(e, su, current, b, Q, B)];
+                }
+            }
+            // the data-dependent branch that defines single-flip search
+            if (delta <= 0.0f || unitFloat(rng) < __expf(-delta * inv_t))
+                states[(size_t)v * B + b] = proposed;
+        }
+    }
+}
+
 // ---------------------------------------------------------------- fused path
 // The scatter version writes 2*Q atomicAdds per (edge, instance); at batch
 // 65536 that is ~200M read-modify-writes per round, roughly a third of all
@@ -545,6 +613,61 @@ static Result solve(const Problem& p, int rounds, int restarts, float damping,
     return result;
 }
 
+static Result solveAnneal(const Problem& p, int sweeps, unsigned seed) {
+    const int B = p.batch, N = p.nodes, Q = p.states, E = p.edges;
+    const size_t belief_count = (size_t)N * Q * B;
+    const size_t table_count = (size_t)E * Q * Q * B;
+    Neighbours nb = buildNeighbours(p);
+
+    float *d_unary, *d_tables;
+    int *d_states, *d_row_start, *d_nbr_edge, *d_nbr_node;
+    unsigned char* d_nbr_is_left;
+    NSPC_CHECK(cudaMalloc(&d_unary, belief_count * sizeof(float)));
+    NSPC_CHECK(cudaMalloc(&d_tables, table_count * sizeof(float)));
+    NSPC_CHECK(cudaMalloc(&d_states, (size_t)N * B * sizeof(int)));
+    NSPC_CHECK(cudaMalloc(&d_row_start, nb.row_start.size() * sizeof(int)));
+    NSPC_CHECK(cudaMalloc(&d_nbr_edge, nb.edge.size() * sizeof(int)));
+    NSPC_CHECK(cudaMalloc(&d_nbr_node, nb.node.size() * sizeof(int)));
+    NSPC_CHECK(cudaMalloc(&d_nbr_is_left, nb.is_left.size() * sizeof(unsigned char)));
+    NSPC_CHECK(cudaMemcpy(d_unary, p.unary.data(), belief_count * sizeof(float), cudaMemcpyHostToDevice));
+    NSPC_CHECK(cudaMemcpy(d_tables, p.tables.data(), table_count * sizeof(float), cudaMemcpyHostToDevice));
+    NSPC_CHECK(cudaMemcpy(d_row_start, nb.row_start.data(), nb.row_start.size() * sizeof(int), cudaMemcpyHostToDevice));
+    NSPC_CHECK(cudaMemcpy(d_nbr_edge, nb.edge.data(), nb.edge.size() * sizeof(int), cudaMemcpyHostToDevice));
+    NSPC_CHECK(cudaMemcpy(d_nbr_node, nb.node.data(), nb.node.size() * sizeof(int), cudaMemcpyHostToDevice));
+    NSPC_CHECK(cudaMemcpy(d_nbr_is_left, nb.is_left.data(), nb.is_left.size() * sizeof(unsigned char), cudaMemcpyHostToDevice));
+
+    cudaEvent_t start, stop;
+    NSPC_CHECK(cudaEventCreate(&start));
+    NSPC_CHECK(cudaEventCreate(&stop));
+    NSPC_CHECK(cudaEventRecord(start));
+    dispatchQ(Q, [&](auto q) {
+        constexpr int QC = decltype(q)::value;
+        annealKernel<QC><<<(B + 255) / 256, 256>>>(
+            d_states, d_unary, d_tables, d_row_start, d_nbr_edge, d_nbr_node,
+            d_nbr_is_left, 2.0f, 0.02f, B, N, sweeps, seed);
+    });
+    NSPC_CHECK(cudaEventRecord(stop));
+    NSPC_CHECK(cudaEventSynchronize(stop));
+    NSPC_CHECK(cudaGetLastError());
+
+    Result result;
+    result.states.resize((size_t)N * B);
+    result.energies.resize((size_t)B);
+    NSPC_CHECK(cudaEventElapsedTime(&result.milliseconds, start, stop));
+    NSPC_CHECK(cudaMemcpy(result.states.data(), d_states, (size_t)N * B * sizeof(int), cudaMemcpyDeviceToHost));
+    for (int b = 0; b < B; ++b) {
+        std::vector<int> st((size_t)N);
+        for (int v = 0; v < N; ++v) st[v] = result.states[(size_t)v * B + b];
+        result.energies[b] = hostEnergy(p, b, st);
+    }
+
+    cudaFree(d_unary); cudaFree(d_tables); cudaFree(d_states); cudaFree(d_row_start);
+    cudaFree(d_nbr_edge); cudaFree(d_nbr_node); cudaFree(d_nbr_is_left);
+    cudaEventDestroy(start);
+    cudaEventDestroy(stop);
+    return result;
+}
+
 static Problem makeProblem(int batch, int nodes, int states, int extra_edges,
                            float clash, unsigned seed) {
     Problem p;
@@ -600,6 +723,8 @@ int main(int argc, char** argv) {
     int batch = 1024, nodes = 80, states = 8, rounds = 40, restarts = 4, extra = 120;
     int energy_every = 10;   // scoring interval; the last round is always scored
     bool fused = false;
+    bool anneal = false;
+    int sweeps = 90;
     bool check = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -611,6 +736,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--extra-edges") && i + 1 < argc) extra = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--energy-every") && i + 1 < argc) energy_every = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--fused")) fused = true;
+        else if (!std::strcmp(argv[i], "--anneal")) anneal = true;
+        else if (!std::strcmp(argv[i], "--sweeps") && i + 1 < argc) sweeps = std::atoi(argv[++i]);
     }
     if (check) return selfCheck(fused);
 
@@ -621,6 +748,16 @@ int main(int argc, char** argv) {
                 prop.multiProcessorCount, prop.major, prop.minor);
 
     Problem p = makeProblem(batch, nodes, states, extra, 0.5f, 99u);
+    if (anneal) {
+        Result w = solveAnneal(p, sweeps, 1u); (void)w;
+        Result sa = solveAnneal(p, sweeps, 1u);
+        double mean = 0.0;
+        for (float e : sa.energies) mean += e;
+        mean /= p.batch;
+        std::printf("anneal: batch %d, %d sweeps, total %.2f ms, %.5f ms per instance, mean energy %.3f\n",
+                    p.batch, sweeps, sa.milliseconds, sa.milliseconds / p.batch, mean);
+        return 0;
+    }
     Result warm = solve(p, rounds, 1, 0.8f, 3.0f, 0.02f, 1u, energy_every, fused);
     (void)warm;
     Result r = solve(p, rounds, restarts, 0.8f, 3.0f, 0.02f, 1u, energy_every, fused);

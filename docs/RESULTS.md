@@ -1174,3 +1174,70 @@ kernels and the gaps between launches; the 96% here is the dominant kernel's own
 sustained throughput while it runs. Both are correct measurements of different
 things, and the gap between them is exactly the launch and scoring overhead that
 `--energy-every` reduced but did not remove.
+
+## Head-to-head on the GPU: annealing wins, and it exposes a confound
+
+The parallelism argument so far was structural — projection's dependency depth
+is the round count, annealing's is sweeps × variables, 180× longer — so the
+next step was to put both on the same device, the same instances and the same
+clock. A single-flip Metropolis kernel was added to the same binary
+(`--anneal`), one thread per instance, and profiled alongside.
+
+**Raw throughput (batch 16384, RTX 5060 Ti):**
+
+| method | time | per instance | mean energy |
+|---|---:|---:|---:|
+| projection, 40 rounds × 4 restarts | 635.9 ms | 0.0388 ms | 5.204 |
+| annealing, 90 sweeps | 168.7 ms | 0.0103 ms | 6.772 |
+
+Annealing is **3.8× faster per instance** and reaches worse energy, so the fair
+question is quality at matched wall-clock. Giving annealing the extra time:
+
+| annealing sweeps | time | mean energy |
+|---:|---:|---:|
+| 90 | 168.7 ms | 6.772 |
+| 180 | 337.1 ms | **5.183** |
+| 360 | 674.2 ms | **4.105** |
+| 540 | 1024.9 ms | **3.613** |
+
+**Annealing reaches projection's energy (5.204) in 337 ms against projection's
+636 ms — about half the time — and given equal time reaches 4.105 against
+5.204, a 21% better solution.** On this device, in this regime, projection
+loses.
+
+Why the structural argument did not translate: depth bounds the latency of a
+*single* solve, and a GPU running 16384 independent instances is not in that
+regime at all. There, both methods are throughput-bound, and annealing simply
+does far less work per instance — 57k FLOPs per sweep against projection's
+709k per round, and projection is additionally bandwidth-bound reading dense
+`q × q` tables while annealing touches a handful of values per move. Its
+measured warp efficiency is 31.00/32, so the divergence I expected to punish it
+costs about 3%, not the collapse the SIMT argument implied.
+
+### The confound this exposes, stated plainly
+
+Every CPU comparison in this repository ran projection as **vectorized NumPy**
+against a simulated annealing baseline written as a **Python loop over nodes and
+neighbours**. Those are not comparable implementations: the interpreter
+overhead per annealing move is enormous, while the projection update is a
+handful of array operations in C. The GPU comparison above is the first time
+both algorithms have been written in the same compiled language at similar
+effort — and the verdict reverses.
+
+That casts doubt on the CPU quality-at-equal-time results against annealing in
+experiments 22, 23, 26, 30, 31 and 32. They were run in good faith with matched
+wall-clock and paired CIs, but matched wall-clock does not correct for one side
+being interpreted. **The honest status of every projection-versus-annealing
+comparison in this repository is now "unresolved pending a fair CPU
+implementation."** Comparisons against loopy BP and ICM are affected less
+severely — both are also vectorized NumPy — but the same question applies to
+ICM, which is likewise a Python loop.
+
+What survives unchanged: the kernel engineering results (zero divergence, 96%
+of DRAM peak, 95% occupancy), the structural depth analysis as a statement about
+single-solve latency, the working-set and residency measurements, and every
+comparison against loopy BP. What does not survive is the claim that projection
+beats simulated annealing on quality at equal cost. Establishing that would
+require a compiled CPU annealing baseline of comparable quality to the compiled
+projection kernel — which is now the most important open item in this
+repository, ahead of any new domain.
