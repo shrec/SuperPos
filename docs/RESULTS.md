@@ -1132,3 +1132,45 @@ the representation experiment 27 showed is 59× smaller at the dodecahedron's
 q=60 — the doubled read is nearly free while the atomics saved are not, so
 fusion should win there. That is a concrete prediction, and it is measurable
 with the same binary once the permutation path is ported.
+
+### Profiled on the device: divergence, occupancy, ILP, bandwidth
+
+Instruction-level work only pays where instructions are the limit, so the next
+step was to measure rather than keep tuning. Nsight Compute on the RTX 5060 Ti,
+batch 4096:
+
+| kernel | warp exec efficiency | occupancy | DRAM throughput | ILP |
+|---|---:|---:|---:|---:|
+| `edgeMessagesT` (dominant) | **32 / 32** | 95.45% | **96.01%** | 0.19 inst/cyc |
+| `updateBeliefsT` | **32 / 32** | 94.85% | 93.31% | 0.34 inst/cyc |
+| `argmaxAndUnaryT` | 32 / 32 | 94.26% | 91.44% | 0.32 inst/cyc |
+| `pairwiseEnergy` | 32 / 32 | 89.42% | 66.48% | 0.30 inst/cyc |
+
+Three of these settle open questions:
+
+- **Divergence is zero.** `smsp__thread_inst_executed_per_inst_executed` is
+  exactly 32 on every kernel — all 32 lanes of every warp active on every
+  instruction. The branchless design (`fmaxf`, predicated argmax, no
+  data-dependent control flow in a round) did what it was meant to.
+- **The layout works.** 96% of peak DRAM throughput on the dominant kernel is
+  what coalesced access looks like; a strided array-of-structures layout could
+  not reach it.
+- **Occupancy is not the limit** at ~95%, and **ILP is low by consequence, not
+  by fault**: 0.19–0.34 instructions per active cycle means the SMs are waiting
+  on memory, which is precisely what a kernel at 96% of bandwidth should look
+  like.
+
+**This is the ceiling for instruction-level tuning.** A kernel that is
+divergence-free, ~95% occupied and at 96% of DRAM throughput has no room left in
+its code — the only remaining lever is to *move less data*. That makes the
+permutation-factor prediction above the concrete next step rather than an
+aside: at the dodecahedron's q=60 a permutation factor is 59× smaller than the
+dense table (experiment 27), and 59× less traffic is the one change that can
+still matter here.
+
+One honest note on two different bandwidth figures in this document: the ~180
+GB/s computed earlier is end-to-end over a whole solve, including the scoring
+kernels and the gaps between launches; the 96% here is the dominant kernel's own
+sustained throughput while it runs. Both are correct measurements of different
+things, and the gap between them is exactly the launch and scoring overhead that
+`--energy-every` reduced but did not remove.
