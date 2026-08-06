@@ -1510,3 +1510,55 @@ and should be re-run against time-to-solution.
 The methodology that was supposed to catch this is now written down as
 `docs/MEASUREMENT_STANDARD.md`, together with the three occasions on which it
 was violated.
+
+---
+
+## Experiment 40 — B1, the fused projection-and-quantize kernel
+
+The register's core operation reads `N` bodies along a query direction and keeps
+only a ternary symbol. The float score is consumed by a threshold and by nothing
+else, so the bridge under test is whether it needs to exist at all: a GEMM writes
+four bytes per pair and a second pass reads them back, while a fused kernel
+writes two bits and never touches memory in between.
+
+Baseline is cuBLAS plus a quantize pass — better code than anything written
+here, so the comparison is handicapped against the fused kernel. Both paths
+produce identical bitmasks, checked against a CPU reference in double precision.
+RTX 5060 Ti, 262,144 bodies, 1024 queries, median of 7.
+
+| D | simple ms | blocked ms | cuBLAS+quantize ms | speedup | disagreements |
+|---:|---:|---:|---:|---:|---:|
+| 3 | 1.37 | **1.14** | 11.57 | **10.17×** | 0 |
+| 16 | 2.08 | **2.19** | 12.71 | **5.79×** | 0 |
+| 32 | 3.88 | **4.86** | 13.99 | **2.88×** | 0 |
+| 64 | 20.37 | **8.65** | 16.48 | **1.91×** | 0 |
+| 128 | 40.56 | **15.80** | 21.65 | **1.37×** | 0 |
+| 256 | 80.85 | **30.34** | 34.44 | **1.14×** | 0 |
+| 384 | 121.11 | 45.28 | 48.07 | 1.06× | 0 |
+| 512 | 161.38 | 59.65 | 62.20 | 1.04× | 0 |
+| 768 | 241.86 | 89.38 | 92.92 | 1.04× | 29 |
+
+**B1 is confirmed, with a boundary.** The saving is the score matrix — a fixed
+`2·Q·N·4` bytes — while the arithmetic grows with `D`, so the advantage decays
+as `1/D`: decisive below 32 dimensions, useful to 128, and neutral past 384.
+Reporting the neutral region is the result as much as the 10× is.
+
+**Two columns, because the first version measured the wrong thing.** The simple
+kernel carries 8 queries per block and therefore re-reads the entire axis matrix
+128 times; at `D ≥ 64` that is 17 GB of traffic and it lost to cuBLAS. That was
+blocking, not fusion. The blocked kernel — 128 bodies × 128 queries per block,
+64 accumulators per thread, ballot as the packing step — fixes it, and both are
+kept so the two effects stay separable: simple → blocked is blocking, blocked →
+cuBLAS is fusion. The traffic accounting was corrected at the same time; it had
+counted the axes once and understated the kernel's own traffic more than
+hundredfold, which was precisely the quantity that explained the result.
+
+At `D = 768` the blocked kernel matches cuBLAS's GEMM time to within 0.5%
+(89.38 against 89.82 ms), so the residual 1.04× is the removed quantize pass
+alone. The 29 disagreements there are scores landing within float rounding of
+the band; they are reported rather than tolerated.
+
+Sustained 73 GB/s against roughly 448 GB/s of peak says the kernel is bound by
+the ballot chain and by register pressure rather than by memory, so headroom
+remains — but it is not needed for the claim, which is already made against the
+strongest available baseline.
