@@ -245,35 +245,28 @@ Rosetta, but a real-geometry, real-heterogeneity, real-frustration win.
 
 ---
 
-## 11. Optimality gaps against proved optima (DEE + exact search)
-
-> **Numbers under recomputation.** The first run used a dead-end
-> elimination implementation with two soundness bugs, both caught by its
-> own tests: the Goldstein sum was tested before all neighbour terms were
-> added (later terms can be negative, so candidates that are in fact
-> optimal could be eliminated), and the branch-and-bound completion bound
-> ignored negative pairwise terms. Both are fixed in `src/nspc/dee.py`
-> and the table below is being regenerated; treat it as provisional until
-> this note is removed.
+## 11. Optimality gaps -- RETRACTED, and what the corrected tool shows
 
 `experiments/33_optimality_gap.py` -> `results/data/optimality_gap.csv`.
-Goldstein dead-end elimination provably removes candidates that cannot be
-optimal (93-94% eliminated on every structure), then exact branch-and-bound
-proves the optimum. 12 real structures at the experiment-32 setting (q=16).
 
-| method | mean gap above proved optimum | reached the optimum |
-|---|---:|---:|
-| **projection-tuned** | **+0.244%** | **7/12** |
-| multi-start ICM | +0.768% | 4/12 |
-| simulated annealing | +2.032% | 0/12 |
-| tuned loopy BP | +3.354% | 6/12 |
+This section previously reported proved optima on 12 structures and a headline
+that projection was ~8x closer to optimal than SA. **Retracted**: it came from
+a dead-end elimination implementation with two soundness bugs (Goldstein sum
+tested before completion; branch-and-bound bound ignoring negative pairwise
+terms), both caught by its own tests and fixed in `src/nspc/dee.py`.
 
-Paired gap differences: vs SA **-1.788 pp [-2.997, -0.580]** projection closer;
-vs bp-tuned **-3.110 pp [-5.718, -0.501]** projection closer; vs ICM -0.524 pp
-[-1.085, +0.037] tie favouring projection. Projection is the closest-to-optimal
-method, ~8x closer than SA, and hits the proved optimum most often. Tuned BP is
-bimodal (exact on 6/12, then off by up to 13.6%). At q=9 the same instances are
-trivial -- DEE alone solves them and every method is within 0.3%.
+| | buggy DEE (retracted) | corrected DEE |
+|---|---|---|
+| eliminated | 93-94% | 52-88% |
+| residual space | 10^0 | **10^25 - 10^45** |
+| proved | 12/12 | **1/12** |
+
+Only 1L2Y (17 positions) is provable in the time limit; there projection, ICM
+and tuned BP all hit the optimum and SA is +0.12%. No absolute optimality-gap
+claim is currently supportable on this family. The corrected run does establish
+that these instances are genuinely hard -- 10^25-10^45 states survive sound
+pruning -- which makes section 10's relative win more meaningful, not less.
+Section 10 is unaffected: it is a paired comparison that never used DEE.
 
 ---
 

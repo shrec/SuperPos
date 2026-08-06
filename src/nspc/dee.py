@@ -82,27 +82,32 @@ def goldstein_dee(model: FactorModel, *, max_rounds: int = 20) -> DEEResult:
             candidates = np.flatnonzero(alive[i])
             if len(candidates) <= 1:
                 continue
-            for r in candidates:
-                if not alive[i, r]:
+
+            # bound[r, t] = E_i(r) - E_i(t) + sum_j min_s [E_ij(r,s) - E_ij(t,s)]
+            # computed for every (r, t) pair at once. The criterion is a sum
+            # over ALL neighbours — later terms can be negative, so the total
+            # must be completed before testing, or candidates that are in fact
+            # optimal get eliminated.
+            bound = unary[i][:, None] - unary[i][None, :]
+            for j, table in neighbors[i]:
+                mask = alive[j]
+                if not mask.any():
                     continue
-                for t in candidates:
-                    if t == r or not alive[i, t]:
-                        continue
-                    # The criterion is a SUM over all neighbours; later terms
-                    # can be negative, so the total must be completed before
-                    # testing. Breaking early on a positive partial sum would
-                    # eliminate candidates that are in fact optimal.
-                    bound = unary[i, r] - unary[i, t]
-                    for j, table in neighbors[i]:
-                        mask = alive[j]
-                        if not mask.any():
-                            continue
-                        diff = table[r, mask] - table[t, mask]
-                        bound += float(diff.min())
-                    if bound > 0.0:
-                        alive[i, r] = False
-                        removed += 1
-                        break
+                sub = table[:, mask]                      # (q, |alive_j|)
+                bound += (sub[:, None, :] - sub[None, :, :]).min(axis=2)
+
+            # r is eliminated if some surviving alternative t proves it
+            provable = bound > 0.0
+            provable[:, ~alive[i]] = False                 # t must be alive
+            np.fill_diagonal(provable, False)              # t != r
+            doomed = np.flatnonzero(provable.any(axis=1) & alive[i])
+            if len(doomed):
+                # never empty a position: keep the best-bounded candidate
+                if len(doomed) == int(alive[i].sum()):
+                    keep = doomed[np.argmin(unary[i][doomed])]
+                    doomed = doomed[doomed != keep]
+                alive[i, doomed] = False
+                removed += len(doomed)
         if removed == 0:
             break
 
