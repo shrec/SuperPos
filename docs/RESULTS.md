@@ -1361,3 +1361,54 @@ myself twice in one session: a benchmark result is a statement about the
 configuration as much as about the algorithm, and the restart count is a
 configuration. The anytime curve should have been measured before any verdict
 was drawn from a single budget point.
+
+## Body geometries: arrangement decides tractability, not the winner
+
+Experiment 38 builds bodies at real 3D coordinates and derives contacts from
+distance rather than drawing them at random: a **helix**, a **double helix**
+with rung couplings, a **cone** of stacked rings, and the existing
+chain-plus-random-contacts family as control. Mean degree, q, clash probability
+and the table recipe are held fixed, so only the arrangement differs.
+
+**The structural result is striking:**
+
+| geometry | edges | mean degree | separator | treewidth |
+|---|---:|---:|---:|---:|
+| helix | 208 | 5.8 | **5** | **5** |
+| double helix | 209 | 5.8 | **4** | **4** |
+| cone | 226 | 6.3 | 7 | 13 |
+| random (control) | 216 | 6.0 | **29** | **26** |
+
+At the same density, a helical arrangement has a separator of 4–5 while the
+random one has 29. By experiment 37's accounting that is the difference between
+`q⁵ ≈ 3×10⁴` and `q²⁹ ≈ 10²⁶` — between an instance that is exactly solvable
+and one that is not. **Arrangement moves the problem between complexity
+classes.**
+
+**The comparative result is the opposite: geometry is neutral.** Projection wins
+against every baseline on every geometry, with confidence intervals excluding
+zero throughout:
+
+| geometry | projection | SA | icm | bp-tuned | vs SA |
+|---|---:|---:|---:|---:|:--|
+| helix | **6.41** | 9.27 | 10.85 | 14.76 | −2.86 [−3.71, −2.00] |
+| double helix | **7.69** | 10.67 | 12.07 | 18.20 | −2.98 [−4.51, −1.46] |
+| cone | **16.93** | 19.09 | 19.70 | 24.95 | −2.16 [−3.52, −0.80] |
+| random | **8.86** | 12.96 | 13.14 | 15.22 | −4.10 [−5.63, −2.56] |
+
+So the honest answer to the question the experiment was written for:
+**arrangement does not decide who wins the heuristic race, but it decides
+whether a heuristic is needed at all.** The cone is the intermediate case —
+degree varies along its axis, and its treewidth (13) sits between the helices
+and the random control, as its shape predicts.
+
+**And a failed follow-up worth recording.** The obvious next step was to prove
+optima on the helices, where treewidth 4–5 says exact inference costs about
+`q⁶ ≈ 2.6×10⁵`. It did not work: dead-end elimination removed nothing (random
+clash tables rarely make one state dominated in *every* neighbour
+configuration) and the branch-and-bound timed out on all four instances,
+leaving the full `10⁶⁵` space. The reason is not that the prediction is wrong
+but that **the implemented exact solver does not exploit treewidth at all** —
+DEE plus branch-and-bound is a pruning search, not a tree decomposition.
+Realizing the prediction needs bucket elimination or a junction tree, which is
+now the concrete route to the first proven optima on a real geometry family.

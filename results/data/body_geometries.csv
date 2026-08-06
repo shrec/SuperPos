@@ -1,0 +1,17 @@
+geometry,edges,degree,separator,treewidth,heterogeneity,frustration,method,mean_energy,median_ms
+helix,208,5.778,5,5,0.9987,0.4994,projection,6.4138,56.2084
+helix,208,5.778,5,5,0.9987,0.4994,simulated-annealing,9.2692,29.9711
+helix,208,5.778,5,5,0.9987,0.4994,icm,10.8547,23.8176
+helix,208,5.778,5,5,0.9987,0.4994,bp-tuned,14.7559,35.9781
+double-helix,209,5.806,4,4,0.9988,0.4994,projection,7.6886,51.3953
+double-helix,209,5.806,4,4,0.9988,0.4994,simulated-annealing,10.6727,27.8677
+double-helix,209,5.806,4,4,0.9988,0.4994,icm,12.0696,23.9212
+double-helix,209,5.806,4,4,0.9988,0.4994,bp-tuned,18.1988,35.9560
+cone,226,6.278,7,13,0.9994,0.4988,projection,16.9290,54.2574
+cone,226,6.278,7,13,0.9994,0.4988,simulated-annealing,19.0893,30.4241
+cone,226,6.278,7,13,0.9994,0.4988,icm,19.7031,25.4127
+cone,226,6.278,7,13,0.9994,0.4988,bp-tuned,24.9486,48.7983
+random (control),216,6.000,29,26,0.9989,0.4996,projection,8.8597,78.2707
+random (control),216,6.000,29,26,0.9989,0.4996,simulated-annealing,12.9554,52.4213
+random (control),216,6.000,29,26,0.9989,0.4996,icm,13.1379,30.9115
+random (control),216,6.000,29,26,0.9989,0.4996,bp-tuned,15.2191,36.5779
