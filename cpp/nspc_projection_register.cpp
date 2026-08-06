@@ -311,6 +311,70 @@ static double chshMaximum(const Qubit& one, const Qubit& two, int directions) {
     return best;
 }
 
+
+// ------------------------------------------------------- stereo / complex read
+// Capacity is governed by one quantity: how many parameters the observer has.
+// The readings cut the observation manifold into cells by codimension-one
+// boundaries, so N bodies produce O(N^m) cells where m is that manifold's
+// dimension. On S^2 an observer has two parameters, which predicts N^2 -- and
+// N^1.97 is what the single-direction measurement found.
+//
+// Complexifying the reading doubles the observer's parameters, so the capacity
+// exponent should double with it. The cheap and physically meaningful way to do
+// that is to look from two directions at once and read the pair as one complex
+// number:
+//
+//     z = <q1, a> + i <q2, a>,   arg(z) = the body's azimuth about the (q1,q2) plane
+//
+// which is stereo vision: two eyes give a phase. It costs two real dot products
+// rather than the four a complex product would, and the neutral band stays the
+// thickness rather than becoming an algebraic annulus.
+//
+// The prediction under test: capacity goes from N^2 to N^4.
+
+struct StereoWord { std::vector<int> symbols; };
+
+static bool operator<(const StereoWord& a, const StereoWord& b) {
+    return a.symbols < b.symbols;
+}
+
+// One reading per body from a pair of directions. The pair is the observer.
+static void readStereo(const Register& reg, const Vec3& v1, const Vec3& v2,
+                       std::vector<int>& word) {
+    word.resize(reg.bodies.size() * 2);
+    for (size_t i = 0; i < reg.bodies.size(); ++i) {
+        word[2 * i] = reg.bodies[i].read(v1);
+        word[2 * i + 1] = reg.bodies[i].read(v2);
+    }
+}
+
+static Capacity stereoCapacity(const Register& reg, int pairs, unsigned long long seed) {
+    Rng rng(seed);
+    std::set<std::vector<int>> seen;
+    std::vector<int> word;
+    for (int k = 0; k < pairs; ++k) {
+        const Vec3 v1 = unit({rng.uniform() * 2 - 1, rng.uniform() * 2 - 1, rng.uniform() * 2 - 1});
+        const Vec3 v2 = unit({rng.uniform() * 2 - 1, rng.uniform() * 2 - 1, rng.uniform() * 2 - 1});
+        readStereo(reg, v1, v2, word);
+        seen.insert(word);
+    }
+    return {seen.size(), (size_t)pairs};
+}
+
+// Single-direction capacity by the same random sampling, so the two exponents
+// are measured under one procedure and their ratio means something.
+static Capacity monoCapacity(const Register& reg, int samples, unsigned long long seed) {
+    Rng rng(seed);
+    std::set<std::vector<int>> seen;
+    std::vector<int> word;
+    for (int k = 0; k < samples; ++k) {
+        const Vec3 v = unit({rng.uniform() * 2 - 1, rng.uniform() * 2 - 1, rng.uniform() * 2 - 1});
+        reg.read(v, word);
+        seen.insert(word);
+    }
+    return {seen.size(), (size_t)samples};
+}
+
 // ---------------------------------------------------------------- self-check
 
 static int amplitudeCheck() {
@@ -518,11 +582,12 @@ int main(int argc, char** argv) {
     int bodies = 8, samples = 400000, max_bodies = 0;
     double aspect = 0.15;
     unsigned long long seed = 20260806ull;
-    bool check = false, amplitude = false;
+    bool check = false, amplitude = false, stereo = false;
 
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
         else if (!std::strcmp(argv[i], "--amplitude-check")) amplitude = true;
+        else if (!std::strcmp(argv[i], "--stereo")) stereo = true;
         else if (!std::strcmp(argv[i], "--body") && i + 1 < argc) kind = argv[++i];
         else if (!std::strcmp(argv[i], "--bodies") && i + 1 < argc) bodies = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--sweep") && i + 1 < argc) max_bodies = std::atoi(argv[++i]);
@@ -532,6 +597,33 @@ int main(int argc, char** argv) {
     }
     if (check) return selfCheck();
     if (amplitude) return amplitudeCheck();
+
+    if (stereo) {
+        // One observer parameter count against another, same bodies, same
+        // sampling procedure. The exponent is read off the growth per doubling:
+        // 2^2 = 4 per doubling for mono, 2^4 = 16 for stereo.
+        std::printf("body,bodies,mono_words,stereo_words,mono_growth,stereo_growth\n");
+        size_t previous_mono = 0, previous_stereo = 0;
+        for (int n = 1; n <= bodies; n *= 2) {
+            Rng rng(seed);
+            Register reg;
+            for (int i = 0; i < n; ++i) {
+                Body b = makeBody(kind, aspect);
+                b.orientation = rng.rotation();
+                reg.bodies.push_back(b);
+            }
+            const Capacity mono = monoCapacity(reg, samples, 7ull);
+            const Capacity duo = stereoCapacity(reg, samples, 7ull);
+            std::printf("%s,%d,%zu,%zu,%.2f,%.2f\n", kind.c_str(), n,
+                        mono.distinct_words, duo.distinct_words,
+                        previous_mono ? (double)mono.distinct_words / previous_mono : 0.0,
+                        previous_stereo ? (double)duo.distinct_words / previous_stereo : 0.0);
+            previous_mono = mono.distinct_words;
+            previous_stereo = duo.distinct_words;
+        }
+        return 0;
+    }
+
 
     // How much does one configuration hold? A register of N bodies is read by a
     // direction and answers with an N-symbol word. Storing the same map as a

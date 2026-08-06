@@ -192,3 +192,79 @@ Which means the case for this architecture cannot rest on doing what a quantum
 computer does. It rests on the two lines in the dictionary marked "advantage":
 readings are free and repeatable, and one direction yields `N` correlated
 symbols. Everything worth building here should be chosen to use those two.
+
+---
+
+## The capacity law, and a correction to the boundary above
+
+The section "the state space is polynomial" is true but incomplete, and the
+missing half changes what the architecture is.
+
+Capacity is governed by one quantity: how many parameters the observer has. The
+readings cut the observation manifold into cells along codimension-one
+boundaries, so `N` bodies give `O(N^m)` cells where `m` is that manifold's
+dimension. An observer on `S²` has two parameters, predicting `N²` — and `N^1.97`
+is what was measured.
+
+Adding a second viewing direction doubles the observer's parameters. The two
+directions are independent, so the cell structure is a product and the
+prediction is exact rather than asymptotic:
+
+    capacity(k directions) = capacity(1 direction)^k
+
+Measured, dice, uniform orientations, random direction pairs:
+
+| N | one direction | two directions | one-direction squared |
+|---:|---:|---:|---:|
+| 2 | 22 | 477 | **484** |
+| 4 | 90 | ≥ 7,405 | **8,100** |
+| 8 | 334 | ≥ 88,823 | **111,556** |
+
+The `N = 2` row is converged and lands on the prediction. The other two are
+lower bounds: raising the sample count from 3M to 12M still moved them (6,801 →
+7,405 and 75,090 → 88,823), so they have not saturated, and they are reported as
+bounds rather than as values.
+
+### What this changes
+
+    storage    N bodies              -- does not grow with k at all
+    read cost  k*N dot products      -- linear in k
+    capacity   (N^2)^k               -- exponential in k
+
+So the correct statement is: **polynomial in the number of bodies, exponential
+in the depth of observation, at constant storage.** The same unchanged
+configuration yields `(N²)^k` distinct words if you look at it from `k`
+directions. The exponential does not come from memory; it comes from observation,
+and observation is cheap — another direction is two more numbers.
+
+This is the lever the architecture actually has, and it was not visible while
+capacity was being measured from a single direction.
+
+It also states precisely what reaching quantum-scale state would require: `m`
+growing with `N`. Reading along `N` directions gives `N^{2N}` words at a cost of
+`N²` dot products. Nothing forbids it; it is simply paid for in read time rather
+than in memory, which is the trade this machine offers in place of the one a
+quantum computer offers.
+
+### On complexifying the whole system
+
+Three separable questions, and only one of them pays:
+
+1. **The state, `SO(3) → SU(2)`.** Already present — the amplitude layer above is
+   the spinor lift, and a quaternion is an `SU(2)` element. Same storage, cheaper
+   composition. A constant factor, not a structure.
+2. **The reading, phase quantized into `k` sectors.** This is the algebraic route
+   from a coin to a die: a complex score has a modulus and an argument, so one
+   body yields `k` readings instead of three, with the neutral band becoming an
+   annulus. It costs four real multiplies per element instead of one, and there is
+   no tensor-core path for it.
+3. **The observer's parameter count.** This is the one that squares the capacity —
+   and it does not require complex numbers. Two real probe directions read as one
+   complex number, `z = ⟨q₁,a⟩ + i⟨q₂,a⟩`, give the same doubling for two real dot
+   products rather than four, and `arg(z)` is then the body's actual azimuth about
+   the `(q₁,q₂)` plane rather than an algebraic abstraction. The neutral band stays
+   the thickness.
+
+Complex numbers are therefore best taken here as a notation for multi-directional
+observation rather than as a new space to move into: stereo vision already
+delivers the exponent, at half the arithmetic, with the physical grounding intact.
