@@ -1562,3 +1562,32 @@ Sustained 73 GB/s against roughly 448 GB/s of peak says the kernel is bound by
 the ballot chain and by register pressure rather than by memory, so headroom
 remains — but it is not needed for the claim, which is already made against the
 strongest available baseline.
+
+### Experiment 40b — how it scales
+
+Same kernel, `D = 3`, 1024 queries, RTX 5060 Ti, median of 5:
+
+| bodies | blocked ms | readings/s | baseline traffic it avoids | baseline runnable? |
+|---:|---:|---:|---:|:--|
+| 1,048,576 | 5.08 | 2.11×10¹¹ | 8.9 GB | yes, 9.2× slower |
+| 4,194,304 | 20.33 | 2.11×10¹¹ | 35.5 GB | **no — 17 GB score matrix** |
+| 16,777,216 | 93.72 | 1.83×10¹¹ | 141.9 GB | **no — 69 GB score matrix** |
+| 67,108,864 | — | — | — | output masks exceed 16 GB |
+
+Time is linear in the number of bodies to 4× within 0.2%, and 183–211 billion
+readings per second throughout. For scale, the same GPU does 2.3 billion affine
+point additions per second in UltrafastSecp256k1 — a projection reading is about
+two orders cheaper than an elliptic-curve point addition, which is what one
+should expect from a three-element dot product.
+
+**Past four million bodies the baseline cannot be run at all.** cuBLAS needs the
+full score matrix — 17 GB at 4M bodies, 69 GB at 16M — on a 16 GB card. The
+fused kernel never materializes it. This is the memory argument in its sharpest
+form: not "cheaper", but the difference between a workload that runs and one
+that does not.
+
+The 16M row is where the fused kernel itself starts to be limited, and by its
+output rather than its state: the ternary masks are 4 GB while the bodies are
+only 201 MB. At 64M bodies the masks alone exceed the card. Output size is a
+function of the query batch, so it shards by batching queries — unlike the score
+matrix, which is not optional for the two-pass route.

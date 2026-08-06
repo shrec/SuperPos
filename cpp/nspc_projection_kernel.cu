@@ -312,7 +312,7 @@ struct Run {
 };
 
 static Run measure(int bodies, int dims, int query_count, float band, int repeats,
-                   bool verify, unsigned long long seed) {
+                   bool verify, unsigned long long seed, bool fused_only = false) {
     Rng rng(seed);
     std::vector<float> axes, queries;
     makeAxes(axes, bodies, dims, rng);
@@ -326,7 +326,11 @@ static Run measure(int bodies, int dims, int query_count, float band, int repeat
     unsigned *d_pos_base = nullptr, *d_neg_base = nullptr;
     CUDA_OK(cudaMalloc(&d_axes, axes.size() * sizeof(float)));
     CUDA_OK(cudaMalloc(&d_queries, queries.size() * sizeof(float)));
-    CUDA_OK(cudaMalloc(&d_scores, (size_t)query_count * bodies * sizeof(float)));
+    // The score matrix is the baseline's requirement, not ours. Past a few
+    // million bodies it no longer fits, which is the point: the fused kernel
+    // runs problem sizes the two-pass route cannot be run at all.
+    if (!fused_only)
+        CUDA_OK(cudaMalloc(&d_scores, (size_t)query_count * bodies * sizeof(float)));
     CUDA_OK(cudaMalloc(&d_pos_fused, mask_words * sizeof(unsigned)));
     CUDA_OK(cudaMalloc(&d_neg_fused, mask_words * sizeof(unsigned)));
     CUDA_OK(cudaMalloc(&d_pos_base, mask_words * sizeof(unsigned)));
@@ -342,8 +346,8 @@ static Run measure(int bodies, int dims, int query_count, float band, int repeat
                                                     query_count, band);
     };
 
-    cublasHandle_t blas;
-    cublasCreate(&blas);
+    cublasHandle_t blas = nullptr;
+    if (!fused_only) cublasCreate(&blas);
     const float alpha = 1.0f, beta = 0.0f;
     // column-major: scores(bodies x queries) = axes(bodies x dims) * queries(dims x queries)
     auto runGemm = [&] {
@@ -364,10 +368,10 @@ static Run measure(int bodies, int dims, int query_count, float band, int repeat
     };
 
     Run out{};
-    out.simple_ms = timeKernel(runFused, repeats).median_ms;
+    out.simple_ms = fused_only ? 0.0 : timeKernel(runFused, repeats).median_ms;
     out.blocked_ms = timeKernel(runBlocked, repeats).median_ms;
-    out.gemm_ms = timeKernel(runGemm, repeats).median_ms;
-    out.quantize_ms = timeKernel(runQuantize, repeats).median_ms;
+    out.gemm_ms = fused_only ? 0.0 : timeKernel(runGemm, repeats).median_ms;
+    out.quantize_ms = fused_only ? 0.0 : timeKernel(runQuantize, repeats).median_ms;
 
     // Traffic, counted rather than sampled: axes and queries read once, masks
     // written once. The baseline additionally writes and re-reads the scores.
@@ -399,7 +403,7 @@ static Run measure(int bodies, int dims, int query_count, float band, int repeat
         }
     }
 
-    cublasDestroy(blas);
+    if (blas) cublasDestroy(blas);
     cudaFree(d_axes); cudaFree(d_queries); cudaFree(d_scores);
     cudaFree(d_pos_fused); cudaFree(d_neg_fused);
     cudaFree(d_pos_base); cudaFree(d_neg_base);
@@ -539,7 +543,7 @@ int main(int argc, char** argv) {
     int dims_list[] = {3, 16, 32, 64, 128, 256};
     int single_dims = 0;
     float band_scale = 0.25f;
-    bool check = false;
+    bool check = false, fused_only = false;
 
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -548,6 +552,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--dims") && i + 1 < argc) single_dims = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--repeats") && i + 1 < argc) repeats = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--band") && i + 1 < argc) band_scale = std::atof(argv[++i]);
+        else if (!std::strcmp(argv[i], "--fused-only")) fused_only = true;
     }
     if (check) return selfCheck();
 
@@ -557,11 +562,12 @@ int main(int argc, char** argv) {
     for (int k = 0; k < count; ++k) {
         const int dims = single_dims ? single_dims : dims_list[k];
         const float band = band_scale / std::sqrt((float)dims);
-        const Run r = measure(bodies, dims, query_count, band, repeats, true, 2026ull);
+        const Run r = measure(bodies, dims, query_count, band, repeats, !fused_only, 2026ull, fused_only);
         const double baseline_ms = r.gemm_ms + r.quantize_ms;
+        const double speedup = fused_only ? 0.0 : baseline_ms / r.blocked_ms;
         std::printf("%d,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%.3f,%.3f,%.1f,%lld\n",
                     dims, bodies, query_count, r.simple_ms, r.blocked_ms, r.gemm_ms,
-                    r.quantize_ms, baseline_ms, baseline_ms / r.blocked_ms,
+                    r.quantize_ms, baseline_ms, speedup,
                     r.blocked_bytes / 1e9, r.baseline_bytes / 1e9,
                     r.blocked_bytes / (r.blocked_ms * 1e6), r.disagreements);
     }
