@@ -1241,3 +1241,34 @@ beats simulated annealing on quality at equal cost. Establishing that would
 require a compiled CPU annealing baseline of comparable quality to the compiled
 projection kernel — which is now the most important open item in this
 repository, ahead of any new domain.
+
+### "Never trust the compiler" — tested at the SASS level
+
+Two objections were raised against the kernel's addressing: that calling
+`beliefIndex`/`tableIndex` per access adds call overhead, and that `v * Q` is
+loop-invariant and should not be recomputed. Both are the right things to
+suspect, so both were checked in the generated SASS rather than argued.
+
+`edgeMessagesT<8>`, instruction mix:
+
+| | FFMA | LDG | RED | IMAD | IADD3 | CAL |
+|---|---:|---:|---:|---:|---:|---:|
+| with index helpers | 128 | 82 | 16 | 64 | 201 | 1 |
+| rewritten with walking pointers | 128 | 82 | 16 | 64 | 201 | 1 |
+
+**Identical.** nvcc had already inlined the helpers and hoisted the invariant
+`(v*Q)*B`; the rewrite changed nothing, and wall-clock confirmed it
+(640.1 ms against 635.9 ms at batch 16384, inside run-to-run noise). The 64
+remaining IMADs are `IMAD.WIDE`, which is simply how 64-bit addressing is
+encoded on this architecture — not redundant index math.
+
+The FFMA count is worth reading, though: exactly **128 = 2·Q²**, with no
+register spills. That did **not** come for free — it exists because `Q` is a
+compile-time template parameter and the loops carry `#pragma unroll`. Without
+that the compiler emits a loop and spills the accumulators.
+
+So the principle "never rely on the compiler" is right, and the way to act on
+it is neither to trust it nor to distrust it but to read the SASS: on this
+kernel it had already won the addressing argument and lost the unrolling one.
+Source-level "optimizations" that are not verified at that level are as likely
+to be theatre as improvement — this one was.

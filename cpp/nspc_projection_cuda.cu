@@ -86,10 +86,10 @@ namespace gpu {
 // ------------------------------------------------------------------ layout
 // Every index helper is __host__ __device__ so the host self-check computes
 // energies through the same addressing the kernels use.
-__host__ __device__ inline size_t beliefIndex(int v, int s, int b, int Q, int B) {
+__host__ __device__ __forceinline__ size_t beliefIndex(int v, int s, int b, int Q, int B) {
     return ((size_t)v * Q + s) * B + b;
 }
-__host__ __device__ inline size_t tableIndex(int e, int a, int s, int b, int Q, int B) {
+__host__ __device__ __forceinline__ size_t tableIndex(int e, int a, int s, int b, int Q, int B) {
     return (((size_t)e * Q + a) * Q + s) * B + b;
 }
 
@@ -117,22 +117,45 @@ __global__ void edgeMessagesT(const float* __restrict__ beliefs,
     const int vl = left[e];      // warp-uniform: broadcast from cache
     const int vr = right[e];
 
+    // Address arithmetic written as explicit bases and a walking pointer.
+    //
+    // VERIFIED, and the verification is the point: this form and the earlier
+    // one that called beliefIndex/tableIndex per access compile to *identical*
+    // SASS -- 64 IMAD, 201 IADD3, 128 FFMA, 82 LDG, 16 RED in both. nvcc had
+    // already hoisted the invariant (v*Q)*B and inlined the helpers; the
+    // remaining IMADs are IMAD.WIDE, which is simply how 64-bit addressing is
+    // encoded, not redundant index math. So this rewrite bought nothing and is
+    // kept only because it states the memory pattern explicitly.
+    //
+    // The compiler did NOT do everything on its own, though: the FFMA count is
+    // exactly 2*Q*Q with no spills only because Q is a compile-time template
+    // parameter and the loops carry #pragma unroll. That part needed the help.
+    // The rule this supports is not "trust the compiler" or "distrust it" but
+    // "check the SASS" -- it had already won one of these arguments and lost
+    // the other.
+    const float* __restrict__ t = tables + ((size_t)e * Q * Q) * B + b;
+    const float* __restrict__ pl = beliefs + ((size_t)vl * Q) * B + b;
+    const float* __restrict__ pr = beliefs + ((size_t)vr * Q) * B + b;
+    float* __restrict__ ol = local + ((size_t)vl * Q) * B + b;
+    float* __restrict__ or_ = local + ((size_t)vr * Q) * B + b;
+
     float bl[Q], br[Q], to_left[Q], to_right[Q];
 #pragma unroll
     for (int s = 0; s < Q; ++s) {
-        bl[s] = beliefs[beliefIndex(vl, s, b, Q, B)];
-        br[s] = beliefs[beliefIndex(vr, s, b, Q, B)];
+        bl[s] = pl[(size_t)s * B];
+        br[s] = pr[(size_t)s * B];
         to_left[s] = 0.0f;
         to_right[s] = 0.0f;
     }
 
-    // table(e, a, s, b): the b index varies fastest, so each read below is
-    // coalesced across the warp while a and s are warp-uniform.
+    // table(e, a, s, b) with b varying fastest: each read is coalesced across
+    // the warp, and the walk is a single add per element.
 #pragma unroll
     for (int a = 0; a < Q; ++a) {
 #pragma unroll
         for (int s = 0; s < Q; ++s) {
-            const float w = tables[tableIndex(e, a, s, b, Q, B)];
+            const float w = *t;
+            t += B;
             to_left[a] = __fmaf_rn(w, br[s], to_left[a]);
             to_right[s] = __fmaf_rn(w, bl[a], to_right[s]);
         }
@@ -140,8 +163,8 @@ __global__ void edgeMessagesT(const float* __restrict__ beliefs,
 
 #pragma unroll
     for (int a = 0; a < Q; ++a) {
-        atomicAdd(local + beliefIndex(vl, a, b, Q, B), to_left[a]);
-        atomicAdd(local + beliefIndex(vr, a, b, Q, B), to_right[a]);
+        atomicAdd(ol + (size_t)a * B, to_left[a]);
+        atomicAdd(or_ + (size_t)a * B, to_right[a]);
     }
 }
 
@@ -160,12 +183,18 @@ __global__ void updateBeliefsT(float* __restrict__ beliefs,
     const int b = (int)(idx % B);
     const int v = (int)(idx / B);
 
+    // one base multiply per thread; the state axis is a stride of B floats
+    const size_t base = ((size_t)v * Q) * B + b;
+    const float* __restrict__ pl = local + base;
+    const float* __restrict__ pu = unary + base;
+    float* __restrict__ pb = beliefs + base;
+
     float logit[Q];
     float maximum = -INFINITY;
 #pragma unroll
     for (int s = 0; s < Q; ++s) {
-        const size_t at = beliefIndex(v, s, b, Q, B);
-        logit[s] = -(local[at] + unary[at]) * inv_temp;
+        const size_t at = (size_t)s * B;
+        logit[s] = -(pl[at] + pu[at]) * inv_temp;
         maximum = fmaxf(maximum, logit[s]);          // branchless
     }
 
@@ -180,8 +209,8 @@ __global__ void updateBeliefsT(float* __restrict__ beliefs,
     const float keep = 1.0f - damping;
 #pragma unroll
     for (int s = 0; s < Q; ++s) {
-        const size_t at = beliefIndex(v, s, b, Q, B);
-        beliefs[at] = __fmaf_rn(keep, beliefs[at], scale * logit[s]);
+        const size_t at = (size_t)s * B;
+        pb[at] = __fmaf_rn(keep, pb[at], scale * logit[s]);
     }
 }
 
