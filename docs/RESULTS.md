@@ -1018,3 +1018,59 @@ A caveat worth keeping: the batchable-family contract requires instances to
 share a topology. A soundness bug in the first implementation checked only that
 edge *counts* matched, which would have silently paired one instance's tables
 with another's graph; it was caught by a test and the contract is now enforced.
+
+## CUDA backend measured on an RTX 5060 Ti
+
+Experiments 35 and 36 argued from structure that the synchronous update is what
+wide hardware wants and that the low memory footprint becomes a residency
+multiplier on a GPU. `cpp/nspc_projection_cuda.cu` is the backend that tests
+it: a CUDA/HIP-portable batched projection kernel, built and run on a real
+RTX 5060 Ti (16 GiB, driver 580.173, PTX-JIT from `compute_75` because the
+box's CUDA 12.0 predates Blackwell).
+
+The layout decision is the substance of the kernel. State is
+structure-of-arrays with the **batch dimension innermost** —
+`belief(v,s,b) = beliefs[(v*Q + s)*B + b]` — so the 32 threads of a warp read 32
+consecutive floats of the same element across 32 different instances, fully
+coalesced, while the topology indices `left[e]`/`right[e]` are warp-uniform and
+broadcast. The array-of-structures alternative, with each instance's q-vector
+contiguous, strides the table read by Q between adjacent threads and wastes
+most of every transaction.
+
+Correctness first: `--self-check` recomputes each returned assignment's energy
+on the host through the same addressing and compares. All eight instances match
+with gap `0.00e+00`.
+
+Measured (80 nodes, q=8, 197 edges, 40 rounds × 4 restarts):
+
+| batch | total | per instance | throughput |
+|---:|---:|---:|---:|
+| 64 | 4.00 ms | 0.063 ms | 16 inst/ms |
+| 256 | 7.83 ms | **0.031 ms** | **33 inst/ms** |
+| 1024 | 34.51 ms | 0.034 ms | 30 inst/ms |
+| 4096 | 145.48 ms | 0.036 ms | 28 inst/ms |
+| 16384 | 710.88 ms | 0.043 ms | 23 inst/ms |
+
+Two honest readings, one favourable and one not:
+
+**The bandwidth analysis was right.** At batch 16384 the tables alone are
+197 × 8 × 8 × 16384 × 4 B = 826 MB, re-read once per round; 160 rounds move
+≈132 GB in 711 ms, i.e. **≈186 GB/s against the card's ≈448 GB/s peak, about
+42%**. The kernel is bandwidth-bound exactly as experiment 36 predicted, which
+is the regime where the small per-instance state is supposed to pay.
+
+**Throughput falls as the batch grows** — 33 inst/ms at 256 down to 23 at
+16384 — which is the opposite of what a well-tuned kernel should do, and it
+marks this as a first implementation rather than a tuned one. Two causes are
+identifiable without profiling: the energy accumulation has `N` threads per
+instance doing `atomicAdd` into a single float (80-way contention per
+instance), and a round issues six separate kernel launches, so a solve costs
+960 launches. Fusing the update and folding the energy reduction into a
+per-block partial sum are the obvious next steps.
+
+No CPU-versus-GPU speedup is quoted here. The host solver is NumPy, and this
+repository has already measured that the Python-to-C++ gap on the same algebra
+is 88–222×, so comparing CUDA against Python would attribute the language gap
+to the hardware. The fair comparison needs the C++ CPU backend, which does not
+exist yet; what this section establishes is that the CUDA kernel is correct,
+that it is bandwidth-bound as predicted, and where its own headroom is.

@@ -1,0 +1,4 @@
+method,flops_per_round,bytes_per_round,intensity,state_bytes,model_bytes,divergent_branches
+projection,74752,187520,0.3986,10240,146944,0
+loopy BP,70912,248192,0.2857,70912,146944,0
+simulated annealing,1428,36096,0.0396,640,146944,1
