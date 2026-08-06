@@ -1,0 +1,11 @@
+kind,method_or_batch,work_or_sequential_ms,depth_or_batched_ms,speedup
+workdepth,projection (synchronous relaxation),709120,40,
+workdepth,loopy BP (synchronous schedule),1418240,40,
+workdepth,simulated annealing (single-flip Metropolis),57600,7200,
+workdepth,multi-start ICM (coordinate descent),57600,7200,
+throughput,1,18.4359,17.4478,1.0566
+throughput,2,28.8710,23.0190,1.2542
+throughput,4,77.8747,34.7823,2.2389
+throughput,8,125.0480,57.7603,2.1649
+throughput,16,238.5889,120.6988,1.9767
+throughput,32,462.9067,240.5829,1.9241

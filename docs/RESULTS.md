@@ -949,3 +949,72 @@ Two things this rules out and one it suggests:
 The honest position is therefore unchanged from before the attempt: this method
 has one real-data win on one family, and no validated way to predict where the
 next one will be. Domain selection remains empirical.
+
+## Parallel potential: the advantage every single-threaded benchmark hid
+
+Every timing in this repository is single-threaded, which conceals a structural
+property of the method. The projection update is **fully synchronous**: a round
+computes every variable's new belief from the previous round's beliefs alone,
+so within a round nothing depends on anything else. Single-flip search is the
+opposite — each proposal is evaluated against the state the previous proposal
+wrote.
+
+That is a work/depth property of the algorithms, not an implementation detail,
+and it decides what wide hardware can do for each. Depth is the longest chain
+of operations that must happen in order — the wall-clock floor no number of
+cores can beat.
+
+Measured instance: 80 variables, q=8, 277 edges, 40 rounds / 90 sweeps.
+
+| method | work | depth | what can run in parallel |
+|---|---:|---:|:--|
+| projection (synchronous relaxation) | 709,120 | **40** | every edge and every state within a round |
+| loopy BP (synchronous schedule) | 1,418,240 | **40** | every directed message within an iteration |
+| simulated annealing | 57,600 | **7,200** | independent chains only |
+| multi-start ICM | 57,600 | **7,200** | independent restarts only |
+
+Projection's depth is the round count; annealing's is sweeps × variables —
+**180× longer here, and the gap grows with problem size** while projection's
+depth does not. Annealing and ICM can spend extra cores only on independent
+chains or restarts, which raises throughput but cannot shorten a single solve.
+
+The consequence is already measurable without any parallel hardware. Because
+the update is synchronous, B independent instances sharing a topology can be
+stacked into one `(B, n, q)` tensor and advanced in lockstep
+(`src/nspc/batch_solver.py`); single-flip methods cannot be batched that way
+because of their data-dependent branching:
+
+| instances | sequential | batched | speedup |
+|---:|---:|---:|---:|
+| 1 | 18.4 ms | 17.4 ms | 1.06× |
+| 4 | 77.9 ms | 34.8 ms | **2.24×** |
+| 8 | 125.0 ms | 57.8 ms | 2.16× |
+| 32 | 462.9 ms | 240.6 ms | 1.92× |
+
+Roughly 2× throughput on one thread with no GPU, purely from the algorithmic
+shape. Note the honest ceiling: this is NumPy, so batching mostly amortizes
+interpreter and memory overhead; the depth figure is what a real parallel
+backend would be able to exploit, and it has not been built.
+
+### The synthesis, stated precisely
+
+This is not a blanket parallelism win, and the nuance matters:
+
+| | quality on frustrated instances | parallel depth |
+|---|---|---|
+| simulated annealing, ICM | good | **poor** (O(sweeps × n)) |
+| loopy BP | **poor** (oscillates) | good |
+| **projection** | **good** | **good** |
+
+Loopy BP shares the same favourable depth — parallelism is an advantage over
+*local search*, not over message passing. But BP pays for its parallel schedule
+with the oscillation measured in experiments 22–23 and its outright collapse on
+real MaxCut in experiment 29. Projection is the only one of the four that has
+both properties at once: a short dependency chain **and** competitive quality
+on frustrated problems. On wide hardware that combination, not either half
+alone, is the argument.
+
+A caveat worth keeping: the batchable-family contract requires instances to
+share a topology. A soundness bug in the first implementation checked only that
+edge *counts* matched, which would have silently paired one instance's tables
+with another's graph; it was caught by a test and the contract is now enforced.
