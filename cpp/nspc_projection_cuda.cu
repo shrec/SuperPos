@@ -65,7 +65,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <random>
+#include <type_traits>
 #include <vector>
 
 namespace nspc {
@@ -93,87 +95,194 @@ __host__ __device__ inline size_t tableIndex(int e, int a, int s, int b, int Q, 
 
 // ----------------------------------------------------------------- kernels
 
-__global__ void resetLocals(const float* __restrict__ unary,
-                            float* __restrict__ local, size_t total) {
+// One thread per (edge, instance) -- NOT per (edge, state). The previous
+// version re-read both endpoint belief columns once for every state `a`, i.e.
+// Q times more traffic than necessary. Here each thread loads the two columns
+// into registers once and does all Q*Q products from there, so global traffic
+// per edge is 2Q belief reads plus the Q*Q table reads that are unavoidable.
+// Templating on Q makes every loop bound a compile-time constant, so the
+// compiler unrolls them and keeps the accumulators in registers.
+template <int Q>
+__global__ void edgeMessagesT(const float* __restrict__ beliefs,
+                              const float* __restrict__ tables,
+                              const int* __restrict__ left,
+                              const int* __restrict__ right,
+                              float* __restrict__ local,
+                              int B, int N, int E) {
     size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx < total) local[idx] = unary[idx];
-}
+    if (idx >= (size_t)E * B) return;
 
-// One thread per (edge, state a, instance b), b varying fastest.
-// Reads table(e,a,·,b) and the two endpoint belief columns; writes both
-// endpoints' accumulators. All reads are coalesced across the batch axis.
-__global__ void edgeMessages(const float* __restrict__ beliefs,
-                             const float* __restrict__ tables,
-                             const int* __restrict__ left,
-                             const int* __restrict__ right,
-                             float* __restrict__ local,
-                             int B, int N, int Q, int E) {
-    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
-    size_t total = (size_t)E * Q * B;
-    if (idx >= total) return;
-
-    int b = (int)(idx % B);
-    int a = (int)((idx / B) % Q);
-    int e = (int)(idx / ((size_t)B * Q));
-
+    const int b = (int)(idx % B);
+    const int e = (int)(idx / B);
     const int vl = left[e];      // warp-uniform: broadcast from cache
     const int vr = right[e];
 
-    float to_left = 0.0f;
-    float to_right = 0.0f;
+    float bl[Q], br[Q], to_left[Q], to_right[Q];
+#pragma unroll
     for (int s = 0; s < Q; ++s) {
-        to_left  += tables[tableIndex(e, a, s, b, Q, B)] * beliefs[beliefIndex(vr, s, b, Q, B)];
-        to_right += tables[tableIndex(e, s, a, b, Q, B)] * beliefs[beliefIndex(vl, s, b, Q, B)];
+        bl[s] = beliefs[beliefIndex(vl, s, b, Q, B)];
+        br[s] = beliefs[beliefIndex(vr, s, b, Q, B)];
+        to_left[s] = 0.0f;
+        to_right[s] = 0.0f;
     }
-    atomicAdd(local + beliefIndex(vl, a, b, Q, B), to_left);
-    atomicAdd(local + beliefIndex(vr, a, b, Q, B), to_right);
-}
 
-// One thread per (node, instance): the softmax over Q is a short sequential
-// loop in registers, which is cheaper than a cross-thread reduction and keeps
-// every global access coalesced along the batch axis.
-__global__ void updateBeliefs(float* __restrict__ beliefs,
-                              const float* __restrict__ local,
-                              float inv_temp, float damping,
-                              int B, int N, int Q) {
-    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= (size_t)N * B) return;
-    int b = (int)(idx % B);
-    int v = (int)(idx / B);
-
-    float maximum = -INFINITY;
-    for (int s = 0; s < Q; ++s) {
-        float logit = -local[beliefIndex(v, s, b, Q, B)] * inv_temp;
-        if (logit > maximum) maximum = logit;
+    // table(e, a, s, b): the b index varies fastest, so each read below is
+    // coalesced across the warp while a and s are warp-uniform.
+#pragma unroll
+    for (int a = 0; a < Q; ++a) {
+#pragma unroll
+        for (int s = 0; s < Q; ++s) {
+            const float w = tables[tableIndex(e, a, s, b, Q, B)];
+            to_left[a] = __fmaf_rn(w, br[s], to_left[a]);
+            to_right[s] = __fmaf_rn(w, bl[a], to_right[s]);
+        }
     }
-    float sum = 0.0f;
-    for (int s = 0; s < Q; ++s)
-        sum += __expf(-local[beliefIndex(v, s, b, Q, B)] * inv_temp - maximum);
 
-    const float inv_sum = 1.0f / sum;
-    for (int s = 0; s < Q; ++s) {
-        size_t at = beliefIndex(v, s, b, Q, B);
-        float preferred = __expf(-local[at] * inv_temp - maximum) * inv_sum;
-        beliefs[at] = (1.0f - damping) * beliefs[at] + damping * preferred;
+#pragma unroll
+    for (int a = 0; a < Q; ++a) {
+        atomicAdd(local + beliefIndex(vl, a, b, Q, B), to_left[a]);
+        atomicAdd(local + beliefIndex(vr, a, b, Q, B), to_right[a]);
     }
 }
 
-// argmax and the unary part of the energy, one thread per (node, instance).
-__global__ void argmaxAndUnary(const float* __restrict__ beliefs,
+// One thread per (node, instance). Each energy value is read from global
+// memory exactly once into a register; the previous version re-read
+// local+unary for the max pass, the sum pass and the write pass. The max is
+// branchless via fmaxf, and templating on Q unrolls every loop.
+template <int Q>
+__global__ void updateBeliefsT(float* __restrict__ beliefs,
+                               const float* __restrict__ local,
                                const float* __restrict__ unary,
-                               int* __restrict__ states,
-                               float* __restrict__ energies,
-                               int B, int N, int Q) {
+                               float inv_temp, float damping,
+                               int B, int N) {
     size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= (size_t)N * B) return;
-    int b = (int)(idx % B);
-    int v = (int)(idx / B);
+    const int b = (int)(idx % B);
+    const int v = (int)(idx / B);
+
+    float logit[Q];
+    float maximum = -INFINITY;
+#pragma unroll
+    for (int s = 0; s < Q; ++s) {
+        const size_t at = beliefIndex(v, s, b, Q, B);
+        logit[s] = -(local[at] + unary[at]) * inv_temp;
+        maximum = fmaxf(maximum, logit[s]);          // branchless
+    }
+
+    float sum = 0.0f;
+#pragma unroll
+    for (int s = 0; s < Q; ++s) {
+        logit[s] = __expf(logit[s] - maximum);
+        sum += logit[s];
+    }
+
+    const float scale = damping / sum;
+    const float keep = 1.0f - damping;
+#pragma unroll
+    for (int s = 0; s < Q; ++s) {
+        const size_t at = beliefIndex(v, s, b, Q, B);
+        beliefs[at] = __fmaf_rn(keep, beliefs[at], scale * logit[s]);
+    }
+}
+
+// ---------------------------------------------------------------- fused path
+// The scatter version writes 2*Q atomicAdds per (edge, instance); at batch
+// 65536 that is ~200M read-modify-writes per round, roughly a third of all
+// memory traffic. This variant removes them entirely: one thread owns a node,
+// gathers over its incident edges through a CSR index, and does the softmax and
+// belief write in the same kernel -- no accumulator buffer, no atomics, and
+// three launches per round collapse into one.
+//
+// The trade is that every table is read from both of its endpoints instead of
+// once, so table traffic doubles. Whether that is a win is decided by
+// measurement, not by argument: --fused runs this path.
+template <int Q>
+__global__ void fusedRoundT(const float* __restrict__ beliefs_in,
+                            float* __restrict__ beliefs_out,
+                            const float* __restrict__ tables,
+                            const float* __restrict__ unary,
+                            const int* __restrict__ row_start,
+                            const int* __restrict__ nbr_edge,
+                            const int* __restrict__ nbr_node,
+                            const unsigned char* __restrict__ nbr_is_left,
+                            float inv_temp, float damping, int B, int N) {
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= (size_t)N * B) return;
+    const int b = (int)(idx % B);
+    const int v = (int)(idx / B);
+
+    float acc[Q];
+#pragma unroll
+    for (int a = 0; a < Q; ++a) acc[a] = unary[beliefIndex(v, a, b, Q, B)];
+
+    const int begin = row_start[v];      // warp-uniform
+    const int end = row_start[v + 1];
+    for (int k = begin; k < end; ++k) {
+        const int e = nbr_edge[k];
+        const int u = nbr_node[k];
+        const bool v_is_left = nbr_is_left[k];
+
+        float nb[Q];
+#pragma unroll
+        for (int s = 0; s < Q; ++s) nb[s] = beliefs_in[beliefIndex(u, s, b, Q, B)];
+
+#pragma unroll
+        for (int a = 0; a < Q; ++a) {
+            float sum = 0.0f;
+#pragma unroll
+            for (int s = 0; s < Q; ++s) {
+                // v on the left reads row a, on the right reads column a
+                const float w = v_is_left ? tables[tableIndex(e, a, s, b, Q, B)]
+                                          : tables[tableIndex(e, s, a, b, Q, B)];
+                sum = __fmaf_rn(w, nb[s], sum);
+            }
+            acc[a] += sum;
+        }
+    }
+
+    float logit[Q];
+    float maximum = -INFINITY;
+#pragma unroll
+    for (int a = 0; a < Q; ++a) {
+        logit[a] = -acc[a] * inv_temp;
+        maximum = fmaxf(maximum, logit[a]);
+    }
+    float total = 0.0f;
+#pragma unroll
+    for (int a = 0; a < Q; ++a) {
+        logit[a] = __expf(logit[a] - maximum);
+        total += logit[a];
+    }
+    const float scale = damping / total;
+    const float keep = 1.0f - damping;
+#pragma unroll
+    for (int a = 0; a < Q; ++a) {
+        const size_t at = beliefIndex(v, a, b, Q, B);
+        beliefs_out[at] = __fmaf_rn(keep, beliefs_in[at], scale * logit[a]);
+    }
+}
+
+// argmax + unary energy, one thread per (node, instance). Branchless select
+// and one global read per value.
+template <int Q>
+__global__ void argmaxAndUnaryT(const float* __restrict__ beliefs,
+                                const float* __restrict__ unary,
+                                int* __restrict__ states,
+                                float* __restrict__ energies,
+                                int B, int N) {
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= (size_t)N * B) return;
+    const int b = (int)(idx % B);
+    const int v = (int)(idx / B);
 
     int best = 0;
     float best_value = -INFINITY;
+#pragma unroll
     for (int s = 0; s < Q; ++s) {
-        float value = beliefs[beliefIndex(v, s, b, Q, B)];
-        if (value > best_value) { best_value = value; best = s; }
+        const float value = beliefs[beliefIndex(v, s, b, Q, B)];
+        const bool take = value > best_value;
+        best_value = fmaxf(best_value, value);
+        best = take ? s : best;                     // predicated, no divergence
     }
     states[(size_t)v * B + b] = best;
     atomicAdd(energies + b, unary[beliefIndex(v, best, b, Q, B)]);
@@ -195,17 +304,45 @@ __global__ void pairwiseEnergy(const int* __restrict__ states,
     atomicAdd(energies + b, tables[tableIndex(e, sl, sr, b, Q, B)]);
 }
 
-__global__ void keepBest(const float* __restrict__ energies,
-                         const int* __restrict__ states,
-                         float* __restrict__ best_energies,
-                         int* __restrict__ best_states,
-                         int B, int N) {
+// Splitting the "keep the better solution" step in two keeps both halves
+// parallel: the original looped over N inside a B-thread kernel, which left
+// the machine almost entirely idle.
+__global__ void markImproved(const float* __restrict__ energies,
+                             float* __restrict__ best_energies,
+                             unsigned char* __restrict__ improved, int B) {
     int b = blockIdx.x * blockDim.x + threadIdx.x;
     if (b >= B) return;
-    if (energies[b] < best_energies[b]) {
-        best_energies[b] = energies[b];
-        for (int v = 0; v < N; ++v)
-            best_states[(size_t)v * B + b] = states[(size_t)v * B + b];
+    bool better = energies[b] < best_energies[b];
+    improved[b] = better ? 1 : 0;
+    if (better) best_energies[b] = energies[b];
+}
+
+__global__ void copyImproved(const int* __restrict__ states,
+                             const unsigned char* __restrict__ improved,
+                             int* __restrict__ best_states, int B, int N) {
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= (size_t)N * B) return;
+    if (improved[idx % B]) best_states[idx] = states[idx];
+}
+
+// Compile-time Q keeps every loop bound constant so the templates above
+// unroll and hold their accumulators in registers. The dispatch turns the
+// runtime q into a compile-time constant; only the sizes this solver
+// actually runs are instantiated, and anything else is rejected rather than
+// silently taking a slow path.
+template <typename Launch>
+static inline void dispatchQ(int q, Launch&& launch) {
+    switch (q) {
+        case 2:  launch(std::integral_constant<int, 2>{});  break;
+        case 3:  launch(std::integral_constant<int, 3>{});  break;
+        case 4:  launch(std::integral_constant<int, 4>{});  break;
+        case 6:  launch(std::integral_constant<int, 6>{});  break;
+        case 8:  launch(std::integral_constant<int, 8>{});  break;
+        case 12: launch(std::integral_constant<int, 12>{}); break;
+        case 16: launch(std::integral_constant<int, 16>{}); break;
+        default:
+            std::fprintf(stderr, "unsupported q=%d (add it to dispatchQ)", q);
+            std::exit(1);
     }
 }
 
@@ -217,6 +354,34 @@ struct Problem {
     std::vector<float> unary;   // SoA: (node, state, batch)
     std::vector<float> tables;  // SoA: (edge, a, s, batch)
 };
+
+// CSR neighbour index: for each node, the incident edges, the node at the
+// other end, and which side this node sits on. Built once, uploaded once --
+// an invariant kept out of the hot path.
+struct Neighbours {
+    std::vector<int> row_start, edge, node;
+    std::vector<unsigned char> is_left;
+};
+
+static Neighbours buildNeighbours(const Problem& p) {
+    Neighbours nb;
+    std::vector<int> degree((size_t)p.nodes + 1, 0);
+    for (int e = 0; e < p.edges; ++e) { ++degree[p.left[e]]; ++degree[p.right[e]]; }
+    nb.row_start.assign((size_t)p.nodes + 1, 0);
+    for (int v = 0; v < p.nodes; ++v) nb.row_start[v + 1] = nb.row_start[v] + degree[v];
+    const int total = nb.row_start[p.nodes];
+    nb.edge.assign((size_t)total, 0);
+    nb.node.assign((size_t)total, 0);
+    nb.is_left.assign((size_t)total, 0);
+    std::vector<int> cursor(nb.row_start.begin(), nb.row_start.end() - 1);
+    for (int e = 0; e < p.edges; ++e) {
+        int at = cursor[p.left[e]]++;
+        nb.edge[at] = e; nb.node[at] = p.right[e]; nb.is_left[at] = 1;
+        at = cursor[p.right[e]]++;
+        nb.edge[at] = e; nb.node[at] = p.left[e]; nb.is_left[at] = 0;
+    }
+    return nb;
+}
 
 struct Result {
     std::vector<float> energies;
@@ -234,24 +399,18 @@ static float hostEnergy(const Problem& p, int b, const std::vector<int>& states)
     return energy;
 }
 
-template <typename Kernel>
-static int blockSizeFor(Kernel kernel) {
-    int min_grid = 0, block = 256;
-#ifdef __CUDACC__
-    cudaOccupancyMaxPotentialBlockSize(&min_grid, &block, kernel, 0, 0);
-#endif
-    (void)kernel;
-    return block > 0 ? block : 256;
-}
-
 static Result solve(const Problem& p, int rounds, int restarts, float damping,
-                    float t_start, float t_end, unsigned seed) {
+                    float t_start, float t_end, unsigned seed, int energy_every = 1, bool fused = false) {
     const int B = p.batch, N = p.nodes, Q = p.states, E = p.edges;
     const size_t belief_count = (size_t)N * Q * B;
     const size_t table_count = (size_t)E * Q * Q * B;
 
     float *d_unary, *d_tables, *d_beliefs, *d_local, *d_energies, *d_best_energy;
     int *d_left, *d_right, *d_states, *d_best_states;
+    unsigned char* d_improved;
+    float* d_beliefs_next = nullptr;
+    int *d_row_start = nullptr, *d_nbr_edge = nullptr, *d_nbr_node = nullptr;
+    unsigned char* d_nbr_is_left = nullptr;
     NSPC_CHECK(cudaMalloc(&d_unary, belief_count * sizeof(float)));
     NSPC_CHECK(cudaMalloc(&d_tables, table_count * sizeof(float)));
     NSPC_CHECK(cudaMalloc(&d_beliefs, belief_count * sizeof(float)));
@@ -262,6 +421,21 @@ static Result solve(const Problem& p, int rounds, int restarts, float damping,
     NSPC_CHECK(cudaMalloc(&d_right, (size_t)E * sizeof(int)));
     NSPC_CHECK(cudaMalloc(&d_states, (size_t)N * B * sizeof(int)));
     NSPC_CHECK(cudaMalloc(&d_best_states, (size_t)N * B * sizeof(int)));
+    NSPC_CHECK(cudaMalloc(&d_improved, (size_t)B * sizeof(unsigned char)));
+
+    Neighbours nb;
+    if (fused) {
+        nb = buildNeighbours(p);
+        NSPC_CHECK(cudaMalloc(&d_beliefs_next, belief_count * sizeof(float)));
+        NSPC_CHECK(cudaMalloc(&d_row_start, nb.row_start.size() * sizeof(int)));
+        NSPC_CHECK(cudaMalloc(&d_nbr_edge, nb.edge.size() * sizeof(int)));
+        NSPC_CHECK(cudaMalloc(&d_nbr_node, nb.node.size() * sizeof(int)));
+        NSPC_CHECK(cudaMalloc(&d_nbr_is_left, nb.is_left.size() * sizeof(unsigned char)));
+        NSPC_CHECK(cudaMemcpy(d_row_start, nb.row_start.data(), nb.row_start.size() * sizeof(int), cudaMemcpyHostToDevice));
+        NSPC_CHECK(cudaMemcpy(d_nbr_edge, nb.edge.data(), nb.edge.size() * sizeof(int), cudaMemcpyHostToDevice));
+        NSPC_CHECK(cudaMemcpy(d_nbr_node, nb.node.data(), nb.node.size() * sizeof(int), cudaMemcpyHostToDevice));
+        NSPC_CHECK(cudaMemcpy(d_nbr_is_left, nb.is_left.data(), nb.is_left.size() * sizeof(unsigned char), cudaMemcpyHostToDevice));
+    }
 
     NSPC_CHECK(cudaMemcpy(d_unary, p.unary.data(), belief_count * sizeof(float), cudaMemcpyHostToDevice));
     NSPC_CHECK(cudaMemcpy(d_tables, p.tables.data(), table_count * sizeof(float), cudaMemcpyHostToDevice));
@@ -271,10 +445,9 @@ static Result solve(const Problem& p, int rounds, int restarts, float damping,
     std::vector<float> infinities((size_t)B, INFINITY);
     NSPC_CHECK(cudaMemcpy(d_best_energy, infinities.data(), (size_t)B * sizeof(float), cudaMemcpyHostToDevice));
 
-    const int reset_block = blockSizeFor(resetLocals);
-    const int edge_block = blockSizeFor(edgeMessages);
-    const int node_block = blockSizeFor(updateBeliefs);
-    const size_t edge_threads = (size_t)E * Q * B;
+    const int edge_block = 256;
+    const int node_block = 256;
+    const size_t edge_threads = (size_t)E * B;   // one thread per (edge, instance)
     const size_t node_threads = (size_t)N * B;
     const size_t pair_threads = (size_t)E * B;
     auto grid = [](size_t threads, int block) {
@@ -308,18 +481,45 @@ static Result solve(const Problem& p, int rounds, int restarts, float damping,
             float fraction = (rounds > 1) ? (float)r / (float)(rounds - 1) : 0.0f;
             float inv_temp = 1.0f / (t_start * std::pow(t_end / t_start, fraction));
 
-            resetLocals<<<grid(belief_count, reset_block), reset_block>>>(d_unary, d_local, belief_count);
-            edgeMessages<<<grid(edge_threads, edge_block), edge_block>>>(
-                d_beliefs, d_tables, d_left, d_right, d_local, B, N, Q, E);
-            updateBeliefs<<<grid(node_threads, node_block), node_block>>>(
-                d_beliefs, d_local, inv_temp, damping, B, N, Q);
-            NSPC_CHECK(cudaMemset(d_energies, 0, (size_t)B * sizeof(float)));
-            argmaxAndUnary<<<grid(node_threads, node_block), node_block>>>(
-                d_beliefs, d_unary, d_states, d_energies, B, N, Q);
-            pairwiseEnergy<<<grid(pair_threads, edge_block), edge_block>>>(
-                d_states, d_tables, d_left, d_right, d_energies, B, N, Q, E);
-            keepBest<<<grid((size_t)B, 256), 256>>>(d_energies, d_states, d_best_energy,
-                                                    d_best_states, B, N);
+            if (fused) {
+                dispatchQ(Q, [&](auto q) {
+                    constexpr int QC = decltype(q)::value;
+                    fusedRoundT<QC><<<grid(node_threads, node_block), node_block>>>(
+                        d_beliefs, d_beliefs_next, d_tables, d_unary, d_row_start,
+                        d_nbr_edge, d_nbr_node, d_nbr_is_left, inv_temp, damping, B, N);
+                });
+                std::swap(d_beliefs, d_beliefs_next);
+            } else {
+                NSPC_CHECK(cudaMemset(d_local, 0, belief_count * sizeof(float)));
+                dispatchQ(Q, [&](auto q) {
+                    constexpr int QC = decltype(q)::value;
+                    edgeMessagesT<QC><<<grid(edge_threads, edge_block), edge_block>>>(
+                        d_beliefs, d_tables, d_left, d_right, d_local, B, N, E);
+                    updateBeliefsT<QC><<<grid(node_threads, node_block), node_block>>>(
+                        d_beliefs, d_local, d_unary, inv_temp, damping, B, N);
+                });
+            }
+
+            // Scoring costs four of the six launches and its atomics contend
+            // heavily, so it runs on an interval rather than every round. The
+            // final round of every restart is always scored, so the returned
+            // best is never worse than the round-by-round version would find
+            // at the same schedule endpoints.
+            bool score = ((r + 1) % energy_every == 0) || (r == rounds - 1);
+            if (score) {
+                NSPC_CHECK(cudaMemset(d_energies, 0, (size_t)B * sizeof(float)));
+                dispatchQ(Q, [&](auto q) {
+                    constexpr int QC = decltype(q)::value;
+                    argmaxAndUnaryT<QC><<<grid(node_threads, node_block), node_block>>>(
+                        d_beliefs, d_unary, d_states, d_energies, B, N);
+                });
+                pairwiseEnergy<<<grid(pair_threads, edge_block), edge_block>>>(
+                    d_states, d_tables, d_left, d_right, d_energies, B, N, Q, E);
+                markImproved<<<grid((size_t)B, 256), 256>>>(
+                    d_energies, d_best_energy, d_improved, B);
+                copyImproved<<<grid(node_threads, node_block), node_block>>>(
+                    d_states, d_improved, d_best_states, B, N);
+            }
         }
     }
 
@@ -336,7 +536,11 @@ static Result solve(const Problem& p, int rounds, int restarts, float damping,
 
     cudaFree(d_unary); cudaFree(d_tables); cudaFree(d_beliefs); cudaFree(d_local);
     cudaFree(d_energies); cudaFree(d_best_energy); cudaFree(d_left); cudaFree(d_right);
-    cudaFree(d_states); cudaFree(d_best_states);
+    cudaFree(d_states); cudaFree(d_best_states); cudaFree(d_improved);
+    if (fused) {
+        cudaFree(d_beliefs_next); cudaFree(d_row_start);
+        cudaFree(d_nbr_edge); cudaFree(d_nbr_node); cudaFree(d_nbr_is_left);
+    }
     cudaEventDestroy(start); cudaEventDestroy(stop);
     return result;
 }
@@ -367,9 +571,9 @@ static Problem makeProblem(int batch, int nodes, int states, int extra_edges,
 
 // The gate: the energies the device reports must equal the energies its own
 // returned states imply, recomputed on the host through the same layout.
-static int selfCheck() {
+static int selfCheck(bool fused) {
     Problem p = makeProblem(8, 24, 4, 30, 0.5f, 12345u);
-    Result r = solve(p, 40, 2, 0.8f, 3.0f, 0.02f, 7u);
+    Result r = solve(p, 40, 2, 0.8f, 3.0f, 0.02f, 7u, 1, fused);
 
     int failures = 0;
     for (int b = 0; b < p.batch; ++b) {
@@ -394,6 +598,8 @@ static int selfCheck() {
 int main(int argc, char** argv) {
     using namespace nspc::gpu;
     int batch = 1024, nodes = 80, states = 8, rounds = 40, restarts = 4, extra = 120;
+    int energy_every = 10;   // scoring interval; the last round is always scored
+    bool fused = false;
     bool check = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -403,8 +609,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--rounds") && i + 1 < argc) rounds = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--restarts") && i + 1 < argc) restarts = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--extra-edges") && i + 1 < argc) extra = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--energy-every") && i + 1 < argc) energy_every = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--fused")) fused = true;
     }
-    if (check) return selfCheck();
+    if (check) return selfCheck(fused);
 
     cudaDeviceProp prop{};
     NSPC_CHECK(cudaGetDeviceProperties(&prop, 0));
@@ -413,9 +621,9 @@ int main(int argc, char** argv) {
                 prop.multiProcessorCount, prop.major, prop.minor);
 
     Problem p = makeProblem(batch, nodes, states, extra, 0.5f, 99u);
-    Result warm = solve(p, rounds, 1, 0.8f, 3.0f, 0.02f, 1u);
+    Result warm = solve(p, rounds, 1, 0.8f, 3.0f, 0.02f, 1u, energy_every, fused);
     (void)warm;
-    Result r = solve(p, rounds, restarts, 0.8f, 3.0f, 0.02f, 1u);
+    Result r = solve(p, rounds, restarts, 0.8f, 3.0f, 0.02f, 1u, energy_every, fused);
 
     double mean = 0.0;
     for (float e : r.energies) mean += e;

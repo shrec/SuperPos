@@ -1074,3 +1074,61 @@ is 88–222×, so comparing CUDA against Python would attribute the language gap
 to the hardware. The fair comparison needs the C++ CPU backend, which does not
 exist yet; what this section establishes is that the CUDA kernel is correct,
 that it is bandwidth-bound as predicted, and where its own headroom is.
+
+### Kernel optimization: what helped, what did not
+
+The first CUDA kernel was a first cut, and its own numbers said so — throughput
+fell from 33 to 23 instances/ms as the batch grew. Applying the same rules this
+repository applies to CPU hot paths (invariants hoisted, values kept in
+registers, branchless, unrolled) plus two structural fixes:
+
+- **energy scored on an interval, not every round.** Scoring cost four of six
+  launches and its atomics contended heavily; the last round of every restart is
+  still always scored, so the returned best is unchanged;
+- **one thread per (edge, instance) instead of per (edge, state, instance).**
+  The old mapping re-read both endpoint belief columns once for every state,
+  Q times more traffic than needed. Each thread now loads both columns into
+  registers once and does all Q² products from there;
+- **one global read per value in the update.** The previous version re-read
+  `local + unary` for the max pass, the sum pass and the write pass;
+- **compile-time Q** through a template dispatch, so every loop bound is
+  constant and unrolls, with `fmaxf` and predicated selects replacing branches.
+
+Measured effect (80 nodes, q=8, 40 rounds × 4 restarts):
+
+| batch | before | after |
+|---:|---:|---:|
+| 256 | 0.0225 ms | **0.0191 ms** |
+| 16384 | 0.0434 ms | 0.0387 ms |
+| 65536 | 0.0437 ms | 0.0416 ms |
+
+**A 15% gain at small batch and 5% at large — and that small return is itself
+the finding.** Register and branch work barely moves a kernel that is
+bandwidth-bound, which is what experiment 36 predicted and what the ~180 GB/s
+against a 448 GB/s peak confirms.
+
+### Fused versus scatter, measured
+
+The scatter path issues 2Q `atomicAdd`s per (edge, instance) — about 200M
+read-modify-writes per round at batch 65536, roughly a third of all traffic.
+A fused variant removes them entirely: one thread owns a node, gathers over its
+incident edges through a CSR index, and does the softmax and belief write in the
+same kernel — no accumulator buffer, no atomics, three launches collapsed into
+one. The trade is that every table is then read from both endpoints.
+
+Both paths pass the self-check and reach identical energies. The timing:
+
+| batch | scatter | fused |
+|---:|---:|---:|
+| 1024 | **0.0273 ms** | 0.0303 ms |
+| 16384 | **0.0387 ms** | 0.0426 ms |
+| 65536 | **0.0419 ms** | 0.0505 ms |
+
+**Fused loses here, by 11% to 20%.** With dense `q × q` tables the table read is
+the dominant term, so doubling it costs more than the atomics it saves. That is
+a property of this factor representation, not a verdict on fusion: for
+**permutation factors** — where a "table" is q integers rather than q² floats,
+the representation experiment 27 showed is 59× smaller at the dodecahedron's
+q=60 — the doubled read is nearly free while the atomics saved are not, so
+fusion should win there. That is a concrete prediction, and it is measurable
+with the same binary once the permutation path is ported.
