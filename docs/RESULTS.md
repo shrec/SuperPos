@@ -1318,3 +1318,46 @@ to start from, is what makes meeting in the middle affordable** — and it is al
 why these instances are worth attacking heuristically at all: a graph with a
 small separator would simply be solved exactly, and there would be nothing to
 benchmark.
+
+## Correction: the GPU head-to-head was decided by my configuration, not the algorithms
+
+The section above concluded that annealing beats projection on the GPU and that
+this exposed a language confound in every CPU comparison. **The first half of
+that is wrong and is retracted here.**
+
+The projection runs in that comparison used **4 restarts**. Measuring the
+anytime curve showed those restarts bought essentially nothing: 40 rounds × 4
+restarts reaches 5.204 in 636 ms, while 40 rounds × **1** restart reaches 5.215
+in 205 ms — the same energy for a third of the time. I had handed projection a
+4× handicap and then reported the result as an algorithmic verdict.
+
+Re-run with matched wall-clock and one restart (batch 16384, RTX 5060 Ti):
+
+| wall-clock | projection | annealing | winner |
+|---:|---:|---:|:--|
+| ~207 ms | **5.215** | 6.236 | projection |
+| ~347 ms | **4.560** | 5.126 | projection |
+| ~620–676 ms | 4.100 | 4.105 | tie |
+
+**Projection wins clearly at short and mid budgets and converges to a tie at
+long ones.** Both are compiled CUDA, both on the same device, same instances,
+same clock — this is the fairest comparison in the repository, and it favours
+projection in the anytime regime.
+
+What this changes about the confound warning:
+
+- **Still valid as a methodological caveat.** The CPU benchmarks did run
+  vectorized NumPy against Python-loop baselines, and matched wall-clock does
+  not correct for that. A compiled CPU annealing baseline is still worth
+  building.
+- **No longer supported by evidence.** The claim that a fair compiled
+  comparison *reverses* the verdict was based on this misconfigured run. With
+  both compiled and both fairly configured, projection wins at short and mid
+  budgets. The CPU results are therefore not shown to be wrong — only
+  unconfirmed.
+
+The lesson is the same one this repository keeps re-learning, now applied to
+myself twice in one session: a benchmark result is a statement about the
+configuration as much as about the algorithm, and the restart count is a
+configuration. The anytime curve should have been measured before any verdict
+was drawn from a single budget point.
