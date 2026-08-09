@@ -1591,3 +1591,126 @@ output rather than its state: the ternary masks are 4 GB while the bodies are
 only 201 MB. At 64M bodies the masks alone exceed the card. Output size is a
 function of the query batch, so it shards by batching queries — unlike the score
 matrix, which is not optional for the two-pass route.
+
+---
+
+## Experiment 41 — weight, and what gravity actually adds
+
+The question: take the register's coins and give them mass — two coins identical
+in size and shape but different in weight, with both a geometric and a
+gravitational relation between them. What does the system gain?
+
+`cpp/nspc_weighted_dynamics.cpp`. Every derivation below was independently
+refereed by five adversarial verification agents instructed to refute; four
+verdicts CONFIRMED, one CORRECTED, and the correction is recorded at the end
+because it matters more than the confirmations.
+
+### Three structural results, one of them a null
+
+**1. Uniform mass buys nothing — and the null is load-bearing.** A coin pivoted
+at its center of mass feels zero torque in a uniform field regardless of its
+mass (verified over an explicit mass grid: residual 2e-17), and torque-free
+dynamics depend only on inertia *ratios*, which are density-independent. So two
+coins identical in shape but different in uniform mass read identically AND
+move identically: the equivalence principle makes uniform mass invisible to
+this machine, statically and dynamically.
+
+**2. Displaced weight is a programmable Born rule.** A weight at offset delta
+along the face axis makes face probabilities Boltzmann-weighted solid angles:
+P(face) ~ area x e^(-E/kT). Langevin simulation against closed-form quadrature
+(referee-confirmed reduction to a 1-D integral):
+
+| beta*eps | P(up) | P(rim) | P(down) |
+|---:|---:|---:|---:|
+| 0 | 0.322 | 0.357 | 0.322 |
+| 1 | 0.141 | 0.310 | 0.549 |
+| 4 | 0.004 | 0.072 | 0.924 |
+
+Measured matches quadrature within 4 sigma at all temperatures. Geometry sets
+the support, weight sets the odds — two independent dials where the static
+register had one. (The sampler check initially failed; the bug was in the
+*reference* — a missing g*delta factor gave the quadrature a 4x stronger bias
+than the simulation. The self-check caught it before anything was recorded.)
+
+**3. Displaced weight is what makes orientational coupling exist at all.** Two
+uniform coins attract center-to-center: a monopole force at the pivots, zero
+torque — their orientations do not interact. Expanding the interaction between
+the offset weights (referee-verified): the O(delta/s) term is separable (a
+local field), and the first term coupling both orientations is dipole-dipole at
+O(delta^2/s^3): E ~ -(lambda m^2 delta^2/s^3)[n1.n2 - 3(n1.x)(n2.x)]. **The
+weights are not decoration on the coupled pair — they are the reason it is
+coupled.**
+
+### The coupling is a correlation dial, and it saturates
+
+Cramer's V between the two coins' ternary readings (fixed reading direction, so
+marginals are pinned and any association is the coupling's):
+
+| lambda | V | note |
+|---:|---:|---|
+| 0 | 0.012 | independent (finite-sample floor) |
+| 1 | 0.049 | |
+| 4 | 0.158 | 9.8 sigma above floor |
+| 8 | 0.078 +- 0.030 | **frozen** — pair locks, variance dies |
+
+The dial runs independent -> correlated -> frozen, which is the expected phase
+behavior; at lambda=8 the mixing time exceeds the run and the association
+statistic collapses for lack of variance, reported as observed.
+
+At T = 0 the pair's relaxation finds its ground state exactly (64 random starts
+vs a 160,000-point grid: both -6.020870, energy monotone) — the physical
+annealing this system does natively.
+
+### Mass is readable through time
+
+Shape-identical coins, identical static threshold (0.357), Earth-bias pendulum:
+
+| m_add | omega measured | omega predicted |
+|---:|---:|---:|
+| 1 g | 11.2798 | 11.2798 |
+| 2 g | 15.4580 | 15.4580 |
+| 4 g | 20.6386 | 20.6386 |
+
+Projection cannot see mass; the spectrum separates it cleanly. Observation
+gains a time axis.
+
+### The hardware audit (all referee-confirmed)
+
+| term | energy | vs kT | period |
+|---|---:|---:|---:|
+| Earth-field bias | 9.8e-5 J | 2e16 | 0.41 s |
+| coin-coin gravity | 4.3e-16 J | **1e5** | **54 hours** |
+| magnet pair (same 1/s^3 form) | 2.6e-6 J | 6e14 | 2.5 s |
+
+Real gravitational orientational coupling between desk-scale weighted coins is
+NOT drowned by thermal noise — it beats kT by five orders — but it oscillates
+on a two-day period (Cavendish territory). Magnets deliver the same
+dipole-dipole orientational algebra ten orders of magnitude stronger. So:
+**Earth gravity is the field term, usable at Hz; body-body gravity is the
+model; magnets are the implementation.**
+
+### The correction, which matters most
+
+The novelty referee returned CORRECTED, on two counts.
+
+**Prior art.** The physical device — pivoted weighted bodies, dipolar 1/s^3
+coupling, damped thermal relaxation, non-destructive readout — is essentially
+Ewing's model of ferromagnetism (1890), continued today as artificial spin ice
+(Wang 2006, Farhan 2013, used for computing by Gartside 2022) and p-bits
+(Camsari 2017, Borders 2019). The offset weight is the standard Ising local
+field h_i; the projection readout has torsion-balance and optical-lever
+heritage (1826); ternary dead zones go back to Setun (1958). What is left is
+the engineering conjunction — a gravity-analog annealer whose ternary dead zone
+is a geometric parameter of the storage body itself — not a new paradigm.
+
+**The capacity law needs a sharper statement.** The (N^2)^k law counts distinct
+*outputs* of the query map, and the measurement (477 ~ 22^2 at N=2) stands. But
+those words are generated by 2N parameters, so they are not independent
+information: one body read along D directions has its axis localized only to
+one of O(D^2) cells of the sphere — about 2 log2(D) bits per body, never 3^D.
+The referee's analogy is exact: D comparators on one voltage give D+1 levels,
+not 2^D. So the law must be stated as: **exponentially many distinct readings,
+polynomially much extractable information.** The exponential is real for uses
+that consume readings (hashing, sampling, sketching — many distinct functions
+from few parameters); it is not storage, and the earlier comparison to quantum
+state ("N^{2N} words") overstated it. Corrected in QUANTUM_CORRESPONDENCE.md.
