@@ -541,6 +541,19 @@ relational 513/800 = 64.1% [60.7, 67.4], binary 14/800 = 1.75%
 Scope: the binary side remains single-spin-flip on one schedule; no
 cluster-move or replica-exchange baseline is included (Q-A).
 
+**Measured fact 7.11 (the lean fabric on silicon; exp 64).** Replacing the
+shared xorshift64* with per-lane 32-bit LFSRs, the drawn Metropolis test with
+a threshold cutoff, and splitmix64 seeding with a multiply-free xorshift walk
+yields a fabric that is bit-exact against its C++ reference at 8 checkpoints
+and, on an EP4CE6E22C8N at 50 MHz, executes the identical 400-restart
+measurement in 14,781,200 cycles against 26,614,053 — **1.80x fewer** — with
+the same 14 solves on the same runs (`0x00000040`). Cost per node-update
+falls 3.99 -> 2.25 cycles, restart cost 1,089 -> 105 cycles, memory 99,584 ->
+8,960 bits; logic rises 5,402 -> 6,049 elements. `A_hw = 0.526`: still 1.90x
+slower than one i5-14400F core, as the pre-registered floor arithmetic
+predicted (<= 10.05 cycles per class step needed, 10 floored by the edge
+fetch, ~1.7x expected gain).
+
 ## 8. Open formal problems
 
 1. Prove the collapse of Measured fact 5.2 for a model family (e.g. exact

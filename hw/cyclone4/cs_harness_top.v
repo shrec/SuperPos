@@ -20,6 +20,11 @@
 `include "fab_params.vh"
 
 module top (input wire clk50, output wire uart_tx);
+`ifdef LEAN
+    localparam [7:0] TAG0 = "L";
+`else
+    localparam [7:0] TAG0 = "H";
+`endif
     reg [7:0] por = 8'd0;
     wire      rst = ~por[7];
     always @(posedge clk50) if (!por[7]) por <= por + 8'd1;
@@ -27,7 +32,11 @@ module top (input wire clk50, output wire uart_tx);
     wire [31:0] runs, solves, solve_vec;
     wire [47:0] total_cycles;
 
+`ifdef LEAN
+    cs_fabric_lean fabric (.clk(clk50), .rst(rst), .seed(`SEED), .restart_en(1'b1),
+`else
     cs_fabric fabric (.clk(clk50), .rst(rst), .seed(`SEED), .restart_en(1'b1),
+`endif
                       .probe_addr(8'd0), .probe_state(), .done(),
                       .sweep_count(), .cycles(),
                       .runs(runs), .solves(solves), .solve_vec(solve_vec),
@@ -43,7 +52,7 @@ module top (input wire clk50, output wire uart_tx);
     endfunction
 
     wire [7:0] ch =
-        (idx == 7'd0)  ? "H" : (idx == 7'd1) ? "R" : (idx == 7'd2) ? "N" :
+        (idx == 7'd0)  ? TAG0 : (idx == 7'd1) ? "R" : (idx == 7'd2) ? "N" :
         (idx == 7'd3)  ? " " :
         (idx <  7'd12) ? hx(s_runs   >> ((7'd11 - idx) * 4)) :
         (idx == 7'd12) ? " " :

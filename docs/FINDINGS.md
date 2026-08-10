@@ -219,7 +219,16 @@ instances instead of one: relational 64.1% [60.7, 67.4], binary 1.75%
 [1.05, 2.92]. The verdict survives and its interval narrowed fourfold. Still
 unfixed: the binary side is single-spin-flip on one schedule (Q-A).
 
-### 19. The early projection-code results (experiments 01–09)
+### 19. The lean fabric (exp 64, `hw/cyclone4/cs_fabric_lean.v`)
+Exp 62's ablation, built. Per-lane LFSRs, a threshold cutoff instead of the
+acceptance ROM, multiply-free seeding: bit-exact at 8 checkpoints, and on the
+board 1.80x fewer cycles for the identical 400-restart measurement with the
+same 14 solves on the same runs. `A_hw` 0.310 -> 0.526 — still 1.90x slower
+than one core, exactly as the pre-registered floor predicted. What it really
+bought is resources: memory 36% -> 3%, the 64x64 multiplier gone, restarts 10x
+cheaper.
+
+### 20. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.

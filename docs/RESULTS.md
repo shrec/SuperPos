@@ -3129,3 +3129,78 @@ repository's own record, not by the work failing. The audit also produced one
 claim that verification refuted — that the measurement host is an i7-11700; it
 is an i5-14400F, read directly from `/proc/cpuinfo`. Both outcomes are the
 reason findings get checked before they get recorded.
+
+---
+
+## Experiment 64 — the lean fabric: no multiplier, no ROM, 1.80x on silicon
+
+Experiment 62 measured which parts of the fabric's randomness are load-bearing.
+This is that result built (`hw/cyclone4/cs_fabric_lean.v`), on the owner's
+instruction to implement it on the Cyclone rather than wait for the next part.
+
+Three changes, each licensed by a number rather than by taste:
+
+- **Per-lane 32-bit LFSRs** replace the one shared xorshift64*. Eight lanes now
+  draw in the *same cycle* instead of queueing through a single pipelined
+  multiplier.
+- **Threshold acceptance** replaces the drawn Metropolis test. The ROM row is
+  monotone in Delta-E — verified, all 32 plateaus, zero violations — so
+  `ROM[dE] > r` is exactly `dE <= cut(t)`, and 5,408 sixteen-bit words collapse
+  into **32 nine-bit numbers**. (Dueck and Scheuer 1990; not ours.)
+- **Multiply-free seeding.** splitmix64 needs two 64x64 multiplies per lane, so
+  a fabric that drops the multiplier cannot keep it for seeding. One 64-bit
+  xorshift walk instead, class-major so each wide lane word is filled once.
+
+**Stage 1 first try.** Bit-exact against its C++ reference at both checkpoint
+depths, three seeds, two schedule lengths — 8 checkpoints, 0/64 each.
+
+**On the board.** Same instance, same 400 restarts of 256 sweeps, same seeds:
+
+    LRN 00000190 0000000e 00000040 000000e18b10
+        runs=400  solves=14  vec=0x00000040  cycles=14,781,200
+
+    reference: runs,400,solves,14,vec32,00000040
+
+Same runs solve, and the counter is the simulation's. Three captures, 195 of
+197 whole frames identical.
+
+| | reference fabric (exp 61) | lean fabric | change |
+|---|---:|---:|---:|
+| cycles per node-update | 3.99 | **2.25** | 1.77x |
+| cycles per sweep | 255.74 | **144.00** | 1.78x |
+| seeding per restart | 1,089 | **105** | 10.4x |
+| 400x256-sweep run, silicon | 532.28 ms | **295.62 ms** | **1.80x** |
+| logic elements | 5,402 (86%) | 6,049 (96%) | +647 |
+| memory bits | 99,584 (36%) | **8,960 (3%)** | 11.1x less |
+| multiplier elements | 20 of 30 | 16 of 30 | — |
+| setup slack at 50 MHz | +3.416 ns | +1.271 ns | — |
+
+    A_hw:  0.310  ->  0.526        still 1.90x slower than one core
+
+**The floor held as a prediction, which is the point.** Before any of this was
+built, the arithmetic said tying one desktop core needs <= 10.05 cycles per
+class step, that the edge fetch alone floors it at 10, and that the realistic
+gain from removing the RNG serialization was about 1.7x. Measured: 18.0 cycles
+per class step, 1.80x, `A_hw = 0.526`. The prediction was made before the
+measurement and survived it; the part still cannot reach parity, and this is
+now demonstrated rather than argued.
+
+**What it bought that is not speed.** The design gives back **eleven M9K
+blocks and the 64x64 multiplier** — 33% of the device's memory and the resource
+that was the bottleneck — for whatever comes next: the per-cluster causal
+corrector, a wider edge fetch, or more lanes on a landscape whose chromatic
+number exceeds 8. Memory usage fell from 36% to 3%. And restarts became 10x
+cheaper, which matters precisely because TTS here is restart-dominated.
+
+**Cost, stated plainly.** Logic rose to 96% of the part: the lane states
+(8 classes x 8 lanes x 32 bits) are too shallow for M9K, so Quartus keeps them
+in registers — 4,219 registers against 1,650. On this part that is a fair
+trade because memory was freed and multipliers were not the binding constraint;
+on a part with distributed RAM it would not arise at all.
+
+Scope: one instance, `P = 8`, chromatic schedule, 256-sweep trajectories, one
+board, one CPU core. The lean variant's `P_solve` at 256 sweeps is 14/400
+against the reference variant's 21/400 — this is a different chain, and exp 62
+places its TTS optimum at 512 sweeps rather than 256. At each variant's own
+optimum the wall-clock ratio is 1.71x and `A_hw = 0.527`, the same conclusion
+by a second route.

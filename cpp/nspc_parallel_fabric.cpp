@@ -486,15 +486,23 @@ static std::vector<int> fabricColor(const Graph& g, int& ncolors) {
 // which is why this ablation is a hardware experiment and not only a solver
 // one. What it cannot do is prove the mechanism survives: that is a
 // measurement, and TTS in sweeps is the thing that must not degrade.
+//   Seed  how the per-lane streams are started. Splitmix is the reference's
+//         splitmix64 sequencer -- and it needs TWO 64x64 multiplies per lane,
+//         so a fabric that drops the multiplier for its generator cannot keep
+//         it for its seeding. Xor64 walks a 64-bit xorshift once per lane
+//         instead: multiply-free, and 64 cycles per restart against the
+//         reference path's 1,089.
 enum class Gen  { Star, Plain, Lfsr32 };
 enum class Acc  { Metropolis, Threshold };
 enum class Step { Random, Alternate };
+enum class SeedM { Splitmix, Xor64 };
 
 struct Variant {
-    Gen  gen  = Gen::Star;
-    Acc  acc  = Acc::Metropolis;
-    Step step = Step::Random;
+    Gen   gen  = Gen::Star;
+    Acc   acc  = Acc::Metropolis;
+    Step  step = Step::Random;
     unsigned thr = 32768;              // r = 0.5 in 1/65536 units
+    SeedM seedm = SeedM::Splitmix;
     const char* name = "baseline";
 };
 
@@ -560,10 +568,31 @@ static void runScheduled(const Landscape& L, const Cell& cell, Sched sched,
     }
 
     // per-node streams: lane v starts from the (v+1)-th splitmix64 output
-    unsigned long long sm = seed;
-    std::vector<VarRng> rngs;
-    rngs.reserve((size_t)g.n);
-    for (int v = 0; v < g.n; ++v) rngs.emplace_back(splitmix64(sm), var.gen);
+    unsigned long long sm = seed ? seed : 0x9E3779B97F4A7C15ull;
+    std::vector<VarRng> rngs((size_t)g.n, VarRng(1ull, var.gen));
+    if (var.seedm == SeedM::Splitmix) {
+        for (int v = 0; v < g.n; ++v) rngs[(size_t)v] = VarRng(splitmix64(sm), var.gen);
+    } else {
+        // Multiply-free, and seeded in CLASS-MAJOR order on purpose. The
+        // fabric stores lane states as one wide word per colour class, so a
+        // node-major walk would need a read-modify-write per lane to fill
+        // them; class-major fills each word once. The order in which streams
+        // are handed out is a convention, not a property of the dynamics --
+        // but it changes the trajectory, so it is measured, not assumed.
+        const bool by_class = !classes.empty() && sched == Sched::Chromatic;
+        if (by_class) {
+            for (const auto& cls : classes)
+                for (int v : cls) {
+                    sm ^= sm << 13; sm ^= sm >> 7; sm ^= sm << 17;
+                    rngs[(size_t)v] = VarRng(sm, var.gen);
+                }
+        } else {
+            for (int v = 0; v < g.n; ++v) {
+                sm ^= sm << 13; sm ^= sm >> 7; sm ^= sm << 17;
+                rngs[(size_t)v] = VarRng(sm, var.gen);
+            }
+        }
+    }
     for (int v = 0; v < g.n; ++v) c[v] = rngs[v].below8();
 
     // The one node-update the fabric performs, reading from `read`. Every
@@ -912,7 +941,14 @@ static void writeHex(const char* path, const std::vector<std::string>& lines) {
     std::fclose(f);
 }
 
-static int emitVectors(unsigned long long seed, int sweeps, int runlimit) {
+// The lean fabric: no 64x64 multiply in the generator or the seeding, and no
+// acceptance ROM. Licensed by exp 62, whose TTS for exactly this combination
+// is statistically indistinguishable from the reference's.
+static const Variant LEAN = {Gen::Lfsr32, Acc::Threshold, Step::Random, 512,
+                             SeedM::Xor64, "lean"};
+
+static int emitVectors(unsigned long long seed, int sweeps, int runlimit,
+                       bool lean = false) {
     Landscape L = makeCascadeLandscape(13ull);
     Cell cell;
     cell.build(L.g);
@@ -974,6 +1010,7 @@ static int emitVectors(unsigned long long seed, int sweeps, int runlimit) {
         // state, so the board reports a number to check rather than a moving
         // average to agree with.
         std::fprintf(f, "`define RUNLIMIT %d\n", runlimit);
+        if (lean) std::fprintf(f, "`define LEAN 1\n`define THR %u\n", LEAN.thr);
         // Strict index readout: state d reads DOWN iff q/4 < d < 3q/4, and a
         // cluster is down iff a strict majority of its members are.
         std::fprintf(f, "`define DOWN_LO %d\n`define DOWN_HI %d\n`define MAJ %d\n",
@@ -1032,6 +1069,33 @@ static int emitVectors(unsigned long long seed, int sweeps, int runlimit) {
         }
         writeHex("rom.hex", lines);
     }
+    // ---- the acceptance cutoffs, if this is the lean fabric
+    // The ROM row is monotone decreasing in Delta-E, so "ROM[dE] > thr" is a
+    // prefix test: accept iff dE <= cut(t). That collapses 5,408 sixteen-bit
+    // words -- eleven M9K blocks -- into TLEV nine-bit numbers. Monotonicity
+    // and cut < dmax are CHECKED here, because the collapse is only valid if
+    // they hold and a silent violation would change acceptance, not crash.
+    if (lean) {
+        std::vector<std::string> lines;
+        for (int t = 0; t < Cell::TLEV; ++t) {
+            const unsigned short* row = &cell.rom[(size_t)t * (cell.dmax + 1)];
+            for (int d = 0; d < cell.dmax; ++d)
+                if (row[d + 1] > row[d]) {
+                    std::fprintf(stderr, "FATAL: ROM row %d not monotone at %d\n", t, d);
+                    return 2;
+                }
+            if (row[cell.dmax] > LEAN.thr) {
+                std::fprintf(stderr, "FATAL: row %d admits dE = dmax; cut would clip\n", t);
+                return 2;
+            }
+            int cut = -1;
+            for (int d = 0; d <= cell.dmax; ++d) if (row[d] > LEAN.thr) cut = d;
+            std::snprintf(buf, sizeof buf, "%03X", cut < 0 ? 0 : cut);
+            lines.push_back(buf);
+        }
+        writeHex("fab_cut.hex", lines);
+    }
+
     // ---- golden registers: the chromatic schedule this fabric must reproduce,
     //      at two depths of ONE run -- a mid-schedule checkpoint at a still-hot
     //      plateau, where trajectories have not collapsed and a match cannot be
@@ -1040,7 +1104,7 @@ static int emitVectors(unsigned long long seed, int sweeps, int runlimit) {
         std::vector<int> c, cmid;
         const int mid = sweeps / 8;
         runScheduled(L, cell, Sched::Chromatic, sweeps, seed, F.color, F.classes, c,
-                     false, mid, &cmid);
+                     false, mid, &cmid, lean ? LEAN : Variant());
         const char* names[2] = {"fab_gold_mid.hex", "fab_gold.hex"};
         const std::vector<int>* which[2] = {&cmid, &c};
         for (int checkpoint = 0; checkpoint < 2; ++checkpoint) {
@@ -1077,7 +1141,7 @@ int main(int argc, char** argv) {
     int seeds = 200, vec_sweeps = 8192;
     double burn = 0.0;
     int vec_runs = 400;
-    bool ablate = false;
+    bool ablate = false, vec_lean = false;
     int solvecount = 0;
     unsigned long long vec_seed = 700ull;
     double p_target = 0.99;
@@ -1088,6 +1152,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--vectors")) vectors = true;
         else if (!std::strcmp(argv[i], "--time")) timing = true;
         else if (!std::strcmp(argv[i], "--ablate")) ablate = true;
+        else if (!std::strcmp(argv[i], "--vec-lean")) vec_lean = true;
         else if (!std::strcmp(argv[i], "--burn") && i + 1 < argc)
             burn = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--solvecount") && i + 1 < argc)
@@ -1102,7 +1167,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--p") && i + 1 < argc) p_target = std::atof(argv[++i]);
     }
     if (check) return selfCheck();
-    if (vectors) return emitVectors(vec_seed, vec_sweeps, vec_runs);
+    if (vectors) return emitVectors(vec_seed, vec_sweeps, vec_runs, vec_lean);
 
     if (ablate) {
         // Does the mechanism need this randomness, and how much does each
@@ -1119,25 +1184,30 @@ int main(int argc, char** argv) {
         for (int v = 0; v < L.g.n; ++v) classes[(size_t)color[v]].push_back(v);
 
         const Variant vars[] = {
-            {Gen::Star,   Acc::Metropolis, Step::Random,    32768, "star+metro+rand (reference)"},
-            {Gen::Plain,  Acc::Metropolis, Step::Random,    32768, "plain (no output multiply)"},
-            {Gen::Lfsr32, Acc::Metropolis, Step::Random,    32768, "lfsr32"},
+            {Gen::Star,   Acc::Metropolis, Step::Random,    32768, SeedM::Splitmix, "star+metro+rand (reference)"},
+            {Gen::Plain,  Acc::Metropolis, Step::Random,    32768, SeedM::Splitmix, "plain (no output multiply)"},
+            {Gen::Lfsr32, Acc::Metropolis, Step::Random,    32768, SeedM::Splitmix, "lfsr32"},
+            // The three the RTL would actually use: no 64x64 multiply anywhere,
+            // in the generator or in the seeding, and no acceptance ROM.
+            {Gen::Lfsr32, Acc::Metropolis, Step::Random,    32768, SeedM::Xor64,    "lfsr32 + xor64 seeding"},
+            {Gen::Lfsr32, Acc::Threshold,  Step::Random,      512, SeedM::Splitmix, "lfsr32 + threshold r=0.0078"},
+            {Gen::Lfsr32, Acc::Threshold,  Step::Random,      512, SeedM::Xor64,    "RTL TARGET: lfsr32+thr+xor64"},
             // The threshold rule accepts iff exp(-dE/T) > r, i.e. iff
             // dE < -T*ln r: LARGER r is GREEDIER. The sweep therefore runs
             // down, not up, and 0.5 is nowhere near the permissive end.
-            {Gen::Star,   Acc::Threshold,  Step::Random,    49152, "threshold r=0.75"},
-            {Gen::Star,   Acc::Threshold,  Step::Random,    32768, "threshold r=0.5"},
-            {Gen::Star,   Acc::Threshold,  Step::Random,    16384, "threshold r=0.25"},
-            {Gen::Star,   Acc::Threshold,  Step::Random,     8192, "threshold r=0.125"},
-            {Gen::Star,   Acc::Threshold,  Step::Random,     4096, "threshold r=0.0625"},
-            {Gen::Star,   Acc::Threshold,  Step::Random,     2048, "threshold r=0.031"},
-            {Gen::Star,   Acc::Threshold,  Step::Random,      512, "threshold r=0.0078"},
-            {Gen::Star,   Acc::Metropolis, Step::Alternate, 32768, "deterministic step only"},
-            {Gen::Plain,  Acc::Threshold,  Step::Random,     4096, "plain + threshold r=0.0625"},
-            {Gen::Plain,  Acc::Metropolis, Step::Alternate, 32768, "plain + det step"},
-            {Gen::Lfsr32, Acc::Metropolis, Step::Alternate, 32768, "lfsr32 + det step"},
-            {Gen::Plain,  Acc::Threshold,  Step::Alternate,  4096, "deterministic but for init"},
-            {Gen::Lfsr32, Acc::Threshold,  Step::Alternate,  4096, "cheapest possible"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,    49152, SeedM::Splitmix, "threshold r=0.75"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,    32768, SeedM::Splitmix, "threshold r=0.5"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,    16384, SeedM::Splitmix, "threshold r=0.25"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,     8192, SeedM::Splitmix, "threshold r=0.125"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,     4096, SeedM::Splitmix, "threshold r=0.0625"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,     2048, SeedM::Splitmix, "threshold r=0.031"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,      512, SeedM::Splitmix, "threshold r=0.0078"},
+            {Gen::Star,   Acc::Metropolis, Step::Alternate, 32768, SeedM::Splitmix, "deterministic step only"},
+            {Gen::Plain,  Acc::Threshold,  Step::Random,     4096, SeedM::Splitmix, "plain + threshold r=0.0625"},
+            {Gen::Plain,  Acc::Metropolis, Step::Alternate, 32768, SeedM::Splitmix, "plain + det step"},
+            {Gen::Lfsr32, Acc::Metropolis, Step::Alternate, 32768, SeedM::Splitmix, "lfsr32 + det step"},
+            {Gen::Plain,  Acc::Threshold,  Step::Alternate,  4096, SeedM::Splitmix, "deterministic but for init"},
+            {Gen::Lfsr32, Acc::Threshold,  Step::Alternate,  4096, SeedM::Splitmix, "cheapest possible"},
         };
         const int NV = (int)(sizeof vars / sizeof vars[0]);
         const int NL = 9;
@@ -1217,7 +1287,8 @@ int main(int argc, char** argv) {
             std::vector<int> c;
             std::vector<signed char> s;
             runScheduled(L, cell, Sched::Chromatic, vec_sweeps, vec_seed + r,
-                         color, classes, c);
+                         color, classes, c, false, -1, nullptr,
+                         vec_lean ? LEAN : Variant());
             readout(c, s);
             const bool ok = solved(L, s);
             done_n += ok ? 1 : 0;
