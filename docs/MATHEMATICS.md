@@ -275,7 +275,62 @@ rows are censored because the Ising ground energy is not representable on
 an odd-`q` grid for antiferromagnetic boundary edges (`π ∉ {2πj/q}`), an
 artifact of the target definition, recorded, not hidden.
 
-## 7. Open formal problems
+**Measured fact 6.7 (the fully-integer cell, and its bisection; exps 50,
+52).** A clock cell with 3-bit state, cosine table at `cbits`, integer
+`ΔE` accumulator and acceptance as a 16-bit-threshold ROM over 32
+temperature plateaus carries the cascade mechanism for `cbits ≥ 4`
+(7–12 of 25). Two harness biases were found by coupled comparison
+(identical states, proposals and random draws): (i) plateau-START ROM
+temperatures over-accept systematically, with bias `E[P_float − P_ROM]`
+peaking at −0.029…−0.036 exactly in the critical band `ΔE/T ∈ [0.5, 2)`,
+independent of `cbits` — corrected by midpoint ROMs; (ii) the float and
+integer cosine tables disagree on the sign of zero at perpendicular
+states, giving the two cells different readout tie conventions — under the
+unified strict convention (down iff the angle is strictly inside
+`(π/2, 3π/2)`) the float reference itself drops from 19/25 to 13/25.
+Corrected comparison: float 13/25 vs integer ≈ 8/25; the residual ~2σ gap
+is open. Scope: one landscape, 25 seeds, `q = 8`. *Correction note for
+Measured fact 6.6:* its absolute clock completion rates were measured
+under the lenient tie convention and shift down under the strict one; the
+`q*` location is unaffected because all `q` shared one convention within
+that scan.
+
+## 7. Task-level measured facts (experiments 39–42b)
+
+**Measured fact 7.1 (compiled solver verdicts; exp 39).** On sparse local
+Ising/MRF families, compiled and budget-matched under the standard's
+protocol: simulated annealing solves 84/84 instances, projection
+relaxation 54/84, at two-to-three orders worse PAR10 and 17× the working
+set for the latter. This forced the retraction of the CPU
+projection-beats-annealing claims of experiments 22–38 (recorded in the
+log). Projection > ICM and BP survives on every family.
+
+**Measured fact 7.2 (the fused kernel law; exps 40, 40b).** The fused
+projection-and-quantize kernel beats cuBLAS-plus-quantize by 10.2× at
+`D = 3`, decaying approximately as `1/D` to parity past `D ≈ 384`, at
+183–211 × 10⁹ readings/s, linear in body count; past 4 × 10⁶ bodies the
+two-pass baseline cannot allocate its score matrix at all while the fused
+kernel never materializes it.
+
+**Proposition 7.3 (equivalence null; exp 41).** A rigid body pivoted at
+its center of mass in a uniform field feels zero gravitational torque for
+any total mass, and torque-free orientation dynamics depend only on
+inertia ratios, which are density-independent; hence uniform mass is
+invisible to reading and to gravity-driven motion. ∎ (Verified to
+2 × 10⁻¹⁷.) *Companion measured facts:* the displaced-weight Born rule
+`P(face) ∝ ∫_band e^{−βεu} du` (Langevin matches quadrature at all
+temperatures), and the first non-separable orientational coupling of two
+offset weights, `E ≈ −(λ m² δ²/s³)[n̂₁·n̂₂ − 3(n̂₁·x̂)(n̂₂·x̂)]` —
+dipole-dipole at `O(δ²/s³)`, referee-verified.
+
+**Measured fact 7.4 (representation comparison at task level; exps 42,
+42b).** Tuned, refereed and time-matched on the same Ising instances:
+binary annealing wins every locally-navigable cell by 24–102×; on
+planted-barrier families binary solves 0/75 while all three relational
+variants solve 75/75. The two statements together are the task-level form
+of the barrier laws of §4.
+
+## 8. Open formal problems
 
 1. Prove the collapse of Measured fact 5.2 for a model family (e.g. exact
    escape-time asymptotics for the rigid mode with Langevin noise:
@@ -287,5 +342,6 @@ artifact of the target definition, recorded, not hidden.
 3. Characterize the spin-wave failure of floppy clusters: predicted
    threshold from the dispersion of `C_k` (`λ₂ ≈ 4π²/k²`) against the
    `K_s` ramp rate.
-4. The precision floor: at what phase resolution does the ridge of Prop 4.6
-   disappear into quantization noise? (Under test: exp 46.)
+4. The precision floor is answered for state (flat to 4 bits, MF 6.4) and
+   bounded for the full datapath (MF 6.7); open residuals: the sub-4-bit
+   regime, and the ~2σ integer-vs-float completion gap of exp 52.

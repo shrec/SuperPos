@@ -1,9 +1,10 @@
 # Relational computation — the law, consolidated
 
-This document consolidates experiments 42, 42b, 43 and 44 into one statement.
-The chronological detail, including everything that failed, is in
-`RESULTS.md`; the code is `cpp/nspc_relational_bench.cpp` and
-`cpp/nspc_barrier_mechanism.cpp`, each with a `--self-check`.
+This document consolidates experiments 42–48 into one statement, bounded
+further by 45b–52. The chronological detail, including everything that
+failed, is in `RESULTS.md`; the code is `cpp/nspc_relational_bench.cpp`,
+`cpp/nspc_barrier_mechanism.cpp` and `cpp/nspc_multicluster.cpp`, each with
+a `--self-check`.
 
 ## The principle
 
@@ -86,9 +87,14 @@ one dynamics, not a pipeline.
 
 **What the mechanism is not.** Not momentum: a tuned second-order (inertial)
 solver never beat the first-order one, anywhere (42b, 43). Not precision:
-16-bit phases and a 4096-entry integer sine table preserve the dynamics, the
-ranking flip, and the discovery (the packed variant is the fastest relational
-solver throughout).
+16-bit tables (42) and 4-bit phase state (46) preserve the dynamics, the
+ranking flip, and the discovery. Not even continuity: a pure q-state clock
+Metropolis at q ≥ 6–8 — a 3-bit integer node, ±1 proposals, an eight-entry
+cosine table — completes cascades, and q is a rheostat from volume-barrier
+(Ising) to boundary-barrier (XY) physics with the crossover at
+q* = 2π/arccos(1 − 2B_∂/B(2)) ≈ 7.5 predicted, 6–8 observed (48). What the
+mechanism needs is a path in the state graph, and eight states of it
+suffice.
 
 ## Honest limits
 
@@ -96,8 +102,14 @@ solver throughout).
   (odd-cycle 120° compromises round badly): binary 20–300× ahead there.
 - Floppy clusters (low λ₂) and short schedules (low Y) are measured failure
   regimes, on the diagram.
-- The collapse is established on two-cluster escapes; multi-cluster
-  landscapes are open.
+- On multi-cluster landscapes (45) the law survives as a tendency and as a
+  time-response signature — schedule lifts low-X clusters most, binary's
+  defects are frozen — but strict per-cluster X-ordering blurs with
+  neighbor state; the per-cluster stall predictor is open (Conjecture 5.4:
+  four operationalizations failed, one inversion — stalls are late drive,
+  not missing drive).
+- The integer cell's residual ~2σ completion gap against float (52) is
+  open pending seeds.
 - The missing baseline, named: **binary + cluster moves** (Swendsen–Wang,
   Houdayer) would likely solve the barrier family too. The claim is not that
   binary can never make collective moves — it is that the relational
@@ -136,13 +148,18 @@ solver throughout).
 Level-2 hardware does not need to imitate anything quantum. It needs to
 implement, cheaply:
 
-    phase state              16 bits per node suffices (measured)
-    local coupling           the graph, chosen with λ₂ in view
+    state           4 bits suffice (46); the minimal alphabet is q* = 6-8,
+                    so a 3-bit clock node is enough (48)
+    local coupling  the graph, chosen with λ₂ in view
     spontaneous synchronization   this is the cluster discovery
     collective zero-mode motion   this is the computation
 
-with one shared ~8 KB nonlinearity table, and a schedule that keeps the
-pinning term (Ks) at zero long enough for Y to clear the diagram's boundary.
+with an eight-entry cosine table for the clock node (or ~8 KB for the
+16-bit packed variant), and a schedule that keeps the pinning term (Ks) at
+zero long enough for Y to clear the diagram's boundary. The fully-integer
+datapath — 3-bit state, ≥4-bit table, 9-bit accumulator, midpoint-built
+acceptance ROM — carries the mechanism with a ~2σ residual against float
+still open (50/52); full-datapath parity is not yet claimed.
 
 Design rules, computable in advance for a candidate transition with cluster
 graph `G_C`:

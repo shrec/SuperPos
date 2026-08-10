@@ -70,7 +70,7 @@ structural work (treewidth/separator results, exp 27/37/38).
   magnets give the same 1/s³ algebra ten orders stronger. Gravity is the
   model; magnets are the implementation.
 
-### 6. The relational computation law (exps 42–44)
+### 6. The relational computation law (exps 42–48)
 `RELATIONAL_COMPUTATION.md` — the consolidated statement. In brief:
 
 - On locally-navigable landscapes, simulating relations is pure overhead:
@@ -88,10 +88,45 @@ structural work (treewidth/separator results, exp 27/37/38).
 - **Collective coordinates are discovered, not designed**: on irregular
   hierarchical instances the dynamics rigidifies exactly the planted clusters
   (R ≈ 0.95 vs 0.30 null) knowing only the couplings.
-- Momentum is not the mechanism (inertia null, twice); 16-bit phases and an
-  8 KB sine table preserve everything (packed variant).
+- Momentum is not the mechanism (inertia null, twice). Precision is not
+  either: 4-bit phase state — sixteen levels — preserves escape, cascades
+  and discovery (exp 46), and the minimal alphabet is q* = 6–8: a pure
+  3-bit clock Metropolis with an eight-entry cosine table carries the
+  collective-move topology with no continuous dynamics at all (exp 48).
 
-### 7. The early projection-code results (experiments 01–09)
+### 7. The full landscape and the cascade (exp 45, `cpp/nspc_multicluster.cpp`)
+On a ten-cluster heterogeneous ring the static (X, Y) law survives blurred:
+the time-response signature holds (schedule lifts low-X clusters most, rings
+0.52 → 0.96), binary's per-cluster failures are frozen at 0.44–0.52
+regardless of schedule, and identical-X clusters differ by up to 0.28 with
+neighbor state. The cascade instance — eight stiff clusters, only the first
+field-anchored, every cluster a verified single-flip local minimum — is
+completed by the relational dynamics 16/25 against binary's 0/25, with flip
+times forming a temporally ordered front: discovery, construction and
+execution of each collective move are one dynamics.
+
+### 8. The minimal alphabet and its mechanism (exps 46, 48)
+The mechanism is not a precision phenomenon: 4-bit phase state leaves
+cascade completion, landscape resolution and coherence flat (exp 46). It is
+a state-connectivity phenomenon with a measured threshold: both dynamics
+transition at q* = 6–8 local states, the clock barrier follows
+B(2)(1 − cos 2π/q)/2 and floors at the boundary barrier ≈ 5.5, and the
+functional threshold coincides with the predicted volume→boundary crossover
+q* ≈ 7.5 (Prop 6.5, fixed before measurement). The pure q-state clock
+Metropolis — a 3-bit integer node with ±1 proposals — is the digital
+primitive, and it out-completes the snapped continuous dynamics.
+
+### 9. The integer cell, corrected by its own bisection (exps 50, 52)
+The fully-integer cell (3-bit state, ≥4-bit cosine table, 9-bit accumulator,
+acceptance as a 16-bit ROM) carries the mechanism. The bisection protocol
+found two harness biases: the ROM ran systematically hot (plateau-start
+temperatures; bias −0.03 exactly in the critical ΔE/T band; fixed with
+midpoint ROMs) and a readout tie convention that flattered the FLOAT cell —
+under a unified strict convention the float reference drops 19/25 → 13/25.
+Corrected comparison: float 13/25, integer ~8/25 (cbits 3–12); the residual
+~2σ gap is open.
+
+### 10. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.
@@ -109,6 +144,7 @@ in the log and the README.
 | "N^{2N} words ≈ quantum-scale state" — misleading as a state comparison | correction section, QUANTUM_CORRESPONDENCE |
 | Exponential-capacity-per-body (3^D) — never true; O(D²) cells | exp 41 referee correction |
 | "mass as inertia" in first-order dynamics — it is mobility | exp 42/42b entries |
+| exp 48/50's float-clock reference 19/25 — six completions were a lenient readout tie convention; corrected to 13/25 | exp 52 entry |
 
 ## Open
 
@@ -116,9 +152,12 @@ in the log and the README.
    online cluster discovery) against the relational solver on the barrier and
    irregular families — the comparison that prices what the phase dynamics
    gets natively. Named in 42b; the single most important open fairness item.
-2. **Multi-cluster landscapes**: the phase-diagram collapse is established on
-   two-cluster escapes; full landscapes with many interacting clusters are
-   not yet measured against the (X, Y) law.
+2. **The stall predictor** (Conjecture 5.4): four operationalizations
+   tested and failed (unsigned torque, directed work, window coherence —
+   inverted: stalled clusters show MORE sustained coherence, the stall is
+   late drive — and timing-at-base-rate). The fifth, conditioned on drive
+   direction and front arrival, is named and untested. (Multi-cluster
+   landscapes themselves are measured — see Established 7.)
 3. **Real-data ports**: protein design (exp 32 win) and PDB packing (exp 31
    tie) remain Python-only — neither confirmed nor retracted.
 4. **B2 vector search** against LSH incumbents on public benchmarks, in the
@@ -129,6 +168,13 @@ in the log and the README.
    the Jacobi loop's vectorizability is part of the relational claim).
 7. Research-queue items 2 and 5–8 (symmetry, CELAR/FAP, exact bounds,
    marginal-polytope prediction, trajectory geometry).
+8. **The integer-vs-float residual** (exp 52): ~4–5/25 cascade-completion
+   gap, ~2σ, consistent in sign across cbits — closes with more seeds or
+   becomes a real effect.
+9. **The prior-art residual** (PRIOR_ART.md risks 1–2): forward-citation
+   enumeration of Anglès d'Auriac 1997 / Montanari–Semerjian 2006, and the
+   unread Cummins thesis — until done, the dual-law novelty phrasing stays
+   "not found", never "new".
 
 ## Where things live
 
@@ -141,4 +187,7 @@ in the log and the README.
 | `QUANTUM_CORRESPONDENCE.md` | the quantum dictionary, exact/partial/absent, with corrections |
 | `ADVANTAGE_MAP.md` | advantages, bridges, and their statuses |
 | `RESEARCH_QUEUE.md` | open threads with falsification criteria |
-| `cpp/` | all compiled experiments; every binary has `--self-check` |
+| `MATHEMATICS.md` | the formal layer: numbered propositions, measured facts, conjectures; owns the notation table |
+| `DOCUMENTATION_STANDARD.md` | the four-layer rule and the three statement classes |
+| `PRIOR_ART.md` | the adversarial novelty sweep: what is known, the narrow candidate, residual risks |
+| `cpp/` | all compiled experiments; every binary has `--self-check`. Map: exp 39 `nspc_fair_bench`; 40 `nspc_projection_kernel.cu`; 41 `nspc_weighted_dynamics`; 42/42b `nspc_relational_bench`; 43/44 `nspc_barrier_mechanism` (`--scan/--discover/--phase/--cutwidth`); 45–52 `nspc_multicluster` (`--predict/--cascade/--stall/--bits/--qscan/--datapath/--timing/--bisect`) |

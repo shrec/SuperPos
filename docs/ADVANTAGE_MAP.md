@@ -190,7 +190,7 @@ primitive covers all four, so the hardware built for one accelerates the rest.
 
 ---
 
-## Status update (August 2026) — after experiments 41-44
+## Status update (August 2026) — after experiments 41-52
 
 The map above predates the relational-computation chapter. What changed:
 
@@ -204,9 +204,14 @@ The map above predates the relational-computation chapter. What changed:
 - **A NEW advantage, the largest so far, not on the original list:**
   the relational representation changes the topology of the reachable state
   space — volume barriers become boundary barriers for stiff clusters,
-  governed by a measured two-invariant phase diagram. This is now the
-  strongest measured argument for the architecture, and it lives in
-  `RELATIONAL_COMPUTATION.md`.
+  governed by a measured two-invariant phase diagram. Since extended: the
+  law survives multi-cluster landscapes blurred (45), the mechanism has a
+  4-bit state floor (46) and a minimal alphabet q* = 6-8 at the predicted
+  volume-boundary crossover, realized by a purely digital 3-bit clock node
+  (48), and a fully-integer datapath cell carries it with one open ~2-sigma
+  residual (50/52). A4's "output is symbols" now has a measured companion:
+  the entire dynamics, not just the output, can be integer. It lives in
+  `RELATIONAL_COMPUTATION.md` and `MATHEMATICS.md`.
 - **B2, B4, B5: unchanged, still untested**, now queued as Q-D/Q-E in the
   research queue.
 - The "what this is not" list gains one entry: not a claim against

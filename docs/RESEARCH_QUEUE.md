@@ -8,7 +8,7 @@ an item that cannot fail is not an experiment.
 
 ## Queue status (August 2026)
 
-The register/relational chapter (experiments 40–44) resolved or superseded
+The register/relational chapter (experiments 40–52) resolved or superseded
 part of this queue and added new items. Current standing:
 
 **Closed by measurement**
@@ -20,12 +20,26 @@ part of this queue and added new items. Current standing:
 **Active, highest value first**
 - **Q-A. Cluster-move binary baseline** (new, from 42b): Swendsen–Wang /
   Houdayer, plus a generic online cluster-discovery variant, against the
-  relational solver on the barrier and irregular families. Decides the price
-  of what phase dynamics gets natively. Falsified for the relational side if
-  a generic cluster-move binary solver matches it at equal wall-clock.
-- **Q-B. Multi-cluster landscapes** (new, from 44): does the (X, Y) phase
-  diagram predict success when many clusters interact, not just two? Fit the
-  measured boundary, then test out of sample on full landscapes.
+  relational solver on the barrier and irregular families. Score the three
+  costs separately — cluster **discovery** + move **construction** + move
+  **execution** — because in the relational dynamics the three are one
+  process (exp 45). Decides the price of what phase dynamics gets natively.
+  Falsified for the relational side if a generic cluster-move binary solver
+  matches it at equal wall-clock.
+- **Q-B. CLOSED by exp 45**: on interacting landscapes the (X, Y) law
+  predicts as a tendency and a time-response signature (schedule lifts
+  low-X clusters most; binary defects frozen), while strict per-cluster
+  ordering blurs with neighbor state. Successor item — **Q-B′, the stall
+  predictor**: Conjecture 5.4's ledger is four failed operationalizations
+  (45b, 47, 49, 51) and one inversion (stalls are LATE drive); the fifth,
+  conditioned on drive direction and front arrival, is the falsifiable
+  next test.
+- **Q-F. The integer-cell residual** (from 52): ~4–5/25 completion gap vs
+  float, ~2σ, consistent sign across cbits. More seeds close it or make it
+  real.
+- **Q-G. The prior-art residual** (PRIOR_ART.md risks 1–2):
+  forward-citation enumeration of the two cutwidth papers and the Cummins
+  thesis. Until done, novelty phrasing stays "not found".
 - **Q-C. GPU port of the relational dynamics** (new): the Jacobi phase update
   is embarrassingly parallel; the 42-referee noted its vectorizability is
   part of the claim. Measure against GPU annealing at matched wall-clock.
@@ -37,8 +51,9 @@ part of this queue and added new items. Current standing:
 - **Q-E. B5 group-restricted orientations**: arithmetic as gather; one
   accuracy-versus-time trade decides it.
 
-**Unchanged below**: items 2 (symmetry), 6 (exact bounds), 7 (marginal
-polytope), 8 (trajectory geometry) remain open as written.
+**Unchanged below**: items 2 (symmetry), 3 (permutation factors on GPU),
+6 (exact bounds), 7 (marginal polytope), 8 (trajectory geometry) remain
+open as written.
 
 Ordered by what most changes the project's standing, not by how interesting it
 is. Items 1–3 concern claims already made; items 4–6 are new directions.

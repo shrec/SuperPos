@@ -24,7 +24,7 @@ chronological log with every retraction kept in place is
   and beyond 4M bodies the two-pass baseline cannot run at all.
 - **The relational computation law**
   ([`docs/RELATIONAL_COMPUTATION.md`](docs/RELATIONAL_COMPUTATION.md),
-  experiments 42–44): a binary representation pays a *volume* barrier for
+  experiments 42–52): a binary representation pays a *volume* barrier for
   collective transitions (∝ cutwidth, measured); a continuous relational
   representation pays only a *boundary* barrier (rigid rotation is the
   Laplacian zero mode, measured flat in cluster size and internal coupling).
@@ -32,18 +32,32 @@ chronological log with every retraction kept in place is
   locally-navigable landscapes binary wins 24–102× and the null is recorded.
   Success collapses onto two computable dimensionless numbers — a phase
   diagram, not a benchmark. Collective coordinates are *discovered* by the
-  dynamics (R≈0.95 vs 0.30 null), and 16-bit phases with an 8 KB table
-  preserve everything.
+  dynamics (R≈0.95 vs 0.30 null); on full landscapes the dynamics
+  self-organizes *sequences* of collective moves (a cascade binary cannot
+  begin: 16/25 vs 0/25). The mechanism needs neither precision nor
+  continuity: 4-bit phase state preserves everything, and the minimal
+  alphabet is q* = 6–8 local states — the measured volume→boundary barrier
+  crossover — so a 3-bit digital clock element with an eight-entry cosine
+  table already carries collective computation (experiments 45–48).
 - **The measurement discipline**
   ([`docs/MEASUREMENT_STANDARD.md`](docs/MEASUREMENT_STANDARD.md)): eight
   binding rules; every compiled experiment ships a `--self-check`; designs
-  are adversarially refereed before scoring. Three retracted claims and the
-  bugs the checks caught are part of the record, deliberately.
+  are adversarially refereed before scoring. Every result also carries a
+  formal statement (proposition / measured fact / conjecture) in
+  [`docs/MATHEMATICS.md`](docs/MATHEMATICS.md) under the four-layer rule of
+  [`docs/DOCUMENTATION_STANDARD.md`](docs/DOCUMENTATION_STANDARD.md).
+  The retracted claims and the bugs the checks caught are part of the
+  record, deliberately.
 
 What this repository does **not** claim: entangled-quantum computation
 (ceiling measured at CHSH 2), exponential state (polynomial information,
-stated with the correction), or victory over per-problem engineered
-cluster-move solvers (the named open baseline).
+stated with the correction), victory over per-problem engineered
+cluster-move solvers (the named open baseline), or a new computing
+paradigm — the device family is Ewing / artificial spin ice / p-bits, and
+the narrow novelty candidate (the dual representation-dependent barrier
+law) is scoped by the adversarial sweep in
+[`docs/PRIOR_ART.md`](docs/PRIOR_ART.md): "we have not found prior work
+stating this synthesis", never "this is new".
 
 ## Core idea
 
