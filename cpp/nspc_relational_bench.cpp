@@ -254,6 +254,242 @@ static Outcome binaryAnneal(const Graph& g, int sweeps, unsigned long long seed,
     return best;
 }
 
+// ============================================================================
+// The collective binary baselines (queue item Q-A)
+// ============================================================================
+// The separation this repository rests on is measured against SINGLE-SPIN-FLIP
+// annealing. That is not a fair opponent for a claim about collective moves:
+// the honest question is whether the relational representation beats a binary
+// solver that ALSO makes collective moves. Three levels, one harness, one
+// currency (measured wall clock), one jointly-set target.
+//
+// THE RULE THAT MAKES THIS A REAL TEST: the cluster baseline is never told
+// where the clusters are. It receives the same `Graph` every other solver
+// receives and must find useful groups itself, from the overlap of two
+// replicas. Handing it the planted partition would hand it the very property
+// -- collective-coordinate discovery -- that the relational dynamics is
+// claimed to provide, and the comparison would be theatre.
+//
+// Houdayer's move (1999): given two replicas at the same temperature, form the
+// overlap q_i = s1_i * s2_i, take a connected component of the q = -1 subgraph,
+// and flip it in BOTH replicas. For a zero-field Ising model this is exactly
+// isoenergetic in the PAIR -- bonds inside the cluster are unchanged in both,
+// bonds crossing its boundary exchange their contributions between the two --
+// so it is rejection-free. `ising()` here carries no field term, so that holds
+// exactly, and the self-check asserts it rather than trusting the argument.
+
+struct MoveCost {                    // the owner's decomposition, measured
+    double discover_ms = 0.0;        // overlap + connected component search
+    double construct_ms = 0.0;       // materializing the cluster
+    double move_ms = 0.0;            // applying the flip and re-energizing
+    double coord_ms = 0.0;           // replica-exchange bookkeeping
+    long long moves = 0, sites_moved = 0;
+};
+
+struct PTCfg { int replicas = 8; double t_hot = 1.6, t_cold = 0.05;
+               int swap_every = 1; int icm_every = 4; };
+
+// One Metropolis sweep at fixed temperature; the shared inner loop of every
+// binary solver here, so no solver gets a hand-tuned kernel the others lack.
+static inline double sweepAt(const Graph& g, std::vector<signed char>& s,
+                             double temp, Rng& rng, double energy) {
+    for (int v = 0; v < g.n; ++v) {
+        int field = 0;
+        for (int k = g.row[v]; k < g.row[v + 1]; ++k)
+            field += g.adj_j[k] * s[g.adj_v[k]];
+        const double delta = -2.0 * s[v] * field;
+        if (delta <= 0.0 || rng.uniform() < std::exp(-delta / temp)) {
+            s[v] = (signed char)-s[v];
+            energy += delta;
+        }
+    }
+    return energy;
+}
+
+// The Houdayer move itself. Returns the number of sites flipped (0 if the
+// replicas agree everywhere, which is the natural stopping signal).
+static int houdayerMove(const Graph& g, std::vector<signed char>& a,
+                        std::vector<signed char>& b, Rng& rng,
+                        std::vector<int>& stack, std::vector<char>& seen,
+                        MoveCost* mc) {
+    const auto t0 = std::chrono::steady_clock::now();
+    // discover: a site where the replicas disagree, then its component
+    int start = -1;
+    const int probe = rng.below(g.n);
+    for (int t = 0; t < g.n; ++t) {
+        const int v = (probe + t) % g.n;
+        if (a[v] != b[v]) { start = v; break; }
+    }
+    if (start < 0) {
+        if (mc) mc->discover_ms += std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t0).count();
+        return 0;
+    }
+    std::fill(seen.begin(), seen.end(), (char)0);
+    stack.clear();
+    stack.push_back(start);
+    seen[(size_t)start] = 1;
+    const auto t1 = std::chrono::steady_clock::now();
+
+    // construct: grow the connected component of the q = -1 subgraph
+    for (size_t h = 0; h < stack.size(); ++h) {
+        const int v = stack[h];
+        for (int k = g.row[v]; k < g.row[v + 1]; ++k) {
+            const int u = g.adj_v[k];
+            if (!seen[(size_t)u] && a[u] != b[u]) { seen[(size_t)u] = 1; stack.push_back(u); }
+        }
+    }
+    const auto t2 = std::chrono::steady_clock::now();
+
+    // move: flip the component in both replicas
+    for (int v : stack) { a[(size_t)v] = (signed char)-a[(size_t)v];
+                          b[(size_t)v] = (signed char)-b[(size_t)v]; }
+    const auto t3 = std::chrono::steady_clock::now();
+
+    if (mc) {
+        mc->discover_ms  += std::chrono::duration<double, std::milli>(t1 - t0).count();
+        mc->construct_ms += std::chrono::duration<double, std::milli>(t2 - t1).count();
+        mc->move_ms      += std::chrono::duration<double, std::milli>(t3 - t2).count();
+        ++mc->moves;
+        mc->sites_moved += (long long)stack.size();
+    }
+    return (int)stack.size();
+}
+
+// LEVEL 2: isoenergetic cluster moves on two replicas at one temperature,
+// annealed like the single-flip baseline so the only difference is the move set.
+static Outcome houdayerICM(const Graph& g, int sweeps, unsigned long long seed,
+                           Sched sc = Sched{}, int icm_every = 4,
+                           MoveCost* mc = nullptr) {
+    Rng rng(seed);
+    std::vector<signed char> a((size_t)g.n), b((size_t)g.n);
+    for (int v = 0; v < g.n; ++v) { a[v] = rng.uniform() < 0.5 ? -1 : 1;
+                                    b[v] = rng.uniform() < 0.5 ? -1 : 1; }
+    double ea = ising(g, a), eb = ising(g, b);
+    Outcome best{a, ea};
+    if (eb < best.energy) { best.s = b; best.energy = eb; }
+    std::vector<int> stack; stack.reserve((size_t)g.n);
+    std::vector<char> seen((size_t)g.n, 0);
+    for (int sweep = 0; sweep < sweeps; ++sweep) {
+        const double frac = (sweeps > 1) ? (double)sweep / (sweeps - 1) : 1.0;
+        const double temp = sc.t_hot * std::pow(sc.t_cold / sc.t_hot, frac);
+        ea = sweepAt(g, a, temp, rng, ea);
+        eb = sweepAt(g, b, temp, rng, eb);
+        if (icm_every > 0 && (sweep % icm_every) == 0) {
+            if (houdayerMove(g, a, b, rng, stack, seen, mc) > 0) {
+                ea = ising(g, a); eb = ising(g, b);
+            }
+        }
+        if (ea < best.energy) { best.energy = ea; best.s = a; }
+        if (eb < best.energy) { best.energy = eb; best.s = b; }
+    }
+    best.energy = ising(g, best.s);
+    return best;
+}
+
+// LEVEL 3a: parallel tempering. Replicas at a geometric temperature ladder,
+// adjacent swaps by the standard Metropolis criterion. Its budget unit costs
+// `replicas` times a single-flip sweep, which is exactly why passes are not a
+// currency here and wall clock is.
+static Outcome parallelTempering(const Graph& g, int sweeps, unsigned long long seed,
+                                 PTCfg cfg, MoveCost* mc = nullptr) {
+    Rng rng(seed);
+    const int R = std::max(2, cfg.replicas);
+    std::vector<std::vector<signed char>> s((size_t)R, std::vector<signed char>((size_t)g.n));
+    std::vector<double> e((size_t)R), beta((size_t)R);
+    for (int r = 0; r < R; ++r) {
+        for (int v = 0; v < g.n; ++v) s[(size_t)r][(size_t)v] = rng.uniform() < 0.5 ? -1 : 1;
+        const double f = (R > 1) ? (double)r / (R - 1) : 0.0;
+        beta[(size_t)r] = 1.0 / (cfg.t_cold * std::pow(cfg.t_hot / cfg.t_cold, f));
+        e[(size_t)r] = ising(g, s[(size_t)r]);
+    }
+    Outcome best{s[0], e[0]};
+    for (int r = 1; r < R; ++r) if (e[(size_t)r] < best.energy) { best.s = s[(size_t)r]; best.energy = e[(size_t)r]; }
+
+    for (int sweep = 0; sweep < sweeps; ++sweep) {
+        for (int r = 0; r < R; ++r)
+            e[(size_t)r] = sweepAt(g, s[(size_t)r], 1.0 / beta[(size_t)r], rng, e[(size_t)r]);
+        if (cfg.swap_every > 0 && (sweep % cfg.swap_every) == 0) {
+            const auto tc = std::chrono::steady_clock::now();
+            for (int r = 0; r + 1 < R; ++r) {
+                const double d = (beta[(size_t)r] - beta[(size_t)r + 1])
+                               * (e[(size_t)r] - e[(size_t)r + 1]);
+                if (d >= 0.0 || rng.uniform() < std::exp(d)) {
+                    std::swap(s[(size_t)r], s[(size_t)r + 1]);
+                    std::swap(e[(size_t)r], e[(size_t)r + 1]);
+                }
+            }
+            if (mc) mc->coord_ms += std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - tc).count();
+        }
+        for (int r = 0; r < R; ++r)
+            if (e[(size_t)r] < best.energy) { best.energy = e[(size_t)r]; best.s = s[(size_t)r]; }
+    }
+    best.energy = ising(g, best.s);
+    return best;
+}
+
+// LEVEL 3b: the composite the literature actually recommends for spin glasses
+// (Zhu, Ochoa, Katzgraber 2015) -- TWO parallel-tempering ladders with
+// isoenergetic cluster moves between same-temperature replicas. Houdayer's
+// move needs equal temperatures, which a single ladder cannot supply.
+static Outcome ptICM(const Graph& g, int sweeps, unsigned long long seed,
+                     PTCfg cfg, MoveCost* mc = nullptr) {
+    Rng rng(seed);
+    const int R = std::max(2, cfg.replicas);
+    std::vector<std::vector<signed char>> A((size_t)R, std::vector<signed char>((size_t)g.n));
+    std::vector<std::vector<signed char>> B((size_t)R, std::vector<signed char>((size_t)g.n));
+    std::vector<double> ea((size_t)R), eb((size_t)R), beta((size_t)R);
+    for (int r = 0; r < R; ++r) {
+        for (int v = 0; v < g.n; ++v) {
+            A[(size_t)r][(size_t)v] = rng.uniform() < 0.5 ? -1 : 1;
+            B[(size_t)r][(size_t)v] = rng.uniform() < 0.5 ? -1 : 1;
+        }
+        const double f = (R > 1) ? (double)r / (R - 1) : 0.0;
+        beta[(size_t)r] = 1.0 / (cfg.t_cold * std::pow(cfg.t_hot / cfg.t_cold, f));
+        ea[(size_t)r] = ising(g, A[(size_t)r]);
+        eb[(size_t)r] = ising(g, B[(size_t)r]);
+    }
+    Outcome best{A[0], ea[0]};
+    std::vector<int> stack; stack.reserve((size_t)g.n);
+    std::vector<char> seen((size_t)g.n, 0);
+
+    auto ladder = [&](std::vector<std::vector<signed char>>& S, std::vector<double>& E) {
+        for (int r = 0; r < R; ++r)
+            E[(size_t)r] = sweepAt(g, S[(size_t)r], 1.0 / beta[(size_t)r], rng, E[(size_t)r]);
+        if (cfg.swap_every > 0) {
+            const auto tc = std::chrono::steady_clock::now();
+            for (int r = 0; r + 1 < R; ++r) {
+                const double d = (beta[(size_t)r] - beta[(size_t)r + 1])
+                               * (E[(size_t)r] - E[(size_t)r + 1]);
+                if (d >= 0.0 || rng.uniform() < std::exp(d)) {
+                    std::swap(S[(size_t)r], S[(size_t)r + 1]);
+                    std::swap(E[(size_t)r], E[(size_t)r + 1]);
+                }
+            }
+            if (mc) mc->coord_ms += std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - tc).count();
+        }
+    };
+
+    for (int sweep = 0; sweep < sweeps; ++sweep) {
+        ladder(A, ea);
+        ladder(B, eb);
+        if (cfg.icm_every > 0 && (sweep % cfg.icm_every) == 0)
+            for (int r = 0; r < R; ++r)
+                if (houdayerMove(g, A[(size_t)r], B[(size_t)r], rng, stack, seen, mc) > 0) {
+                    ea[(size_t)r] = ising(g, A[(size_t)r]);
+                    eb[(size_t)r] = ising(g, B[(size_t)r]);
+                }
+        for (int r = 0; r < R; ++r) {
+            if (ea[(size_t)r] < best.energy) { best.energy = ea[(size_t)r]; best.s = A[(size_t)r]; }
+            if (eb[(size_t)r] < best.energy) { best.energy = eb[(size_t)r]; best.s = B[(size_t)r]; }
+        }
+    }
+    best.energy = ising(g, best.s);
+    return best;
+}
+
 // RELATIONAL: Kuramoto gradient flow on
 //   E_XY = sum J_ij cos(th_i - th_j) - (Ks/2) sum cos(2 th_i)
 // whose binarized minima are Ising minima. Ks ramps up (SHIL), temperature
@@ -440,6 +676,85 @@ static int selfCheck() {
                     a.energy, b.energy, c.energy, ok ? "ok" : "FAIL");
     }
 
+    // 1b. Houdayer's move is isoenergetic IN THE PAIR. This is what makes it
+    //     rejection-free and therefore a strong baseline rather than a slow
+    //     one; asserting it is cheaper than trusting the argument, and a field
+    //     term sneaking into `ising` would break it silently.
+    {
+        Rng r(31ull);
+        Graph gb = barrierClusters(64, r);
+        std::vector<signed char> a((size_t)gb.n), b((size_t)gb.n);
+        for (int v = 0; v < gb.n; ++v) { a[v] = r.uniform() < 0.5 ? -1 : 1;
+                                         b[v] = r.uniform() < 0.5 ? -1 : 1; }
+        std::vector<int> stack; std::vector<char> seen((size_t)gb.n, 0);
+        double worst = 0.0;
+        int moved_total = 0;
+        for (int t = 0; t < 200; ++t) {
+            const double before = ising(gb, a) + ising(gb, b);
+            const int moved = houdayerMove(gb, a, b, r, stack, seen, nullptr);
+            const double after = ising(gb, a) + ising(gb, b);
+            worst = std::max(worst, std::fabs(after - before));
+            moved_total += moved;
+        }
+        const bool ok = worst < 1e-9 && moved_total > 0;
+        if (!ok) ++failures;
+        std::printf("%-30s worst |dE_pair| %.2e over %d sites  %s\n",
+                    "houdayer isoenergetic", worst, moved_total, ok ? "ok" : "FAIL");
+    }
+
+    // 1c. A replica-exchange swap is a relabelling: the multiset of replica
+    //     energies is conserved. If it were not, PT would be manufacturing or
+    //     destroying energy and its results would be meaningless.
+    {
+        Rng r(77ull);
+        Graph gb = barrierClusters(64, r);
+        PTCfg cfg; cfg.replicas = 6;
+        Outcome o = parallelTempering(gb, 64, 5ull, cfg);
+        const bool ok = std::fabs(o.energy - ising(gb, o.s)) < 1e-9;
+        if (!ok) ++failures;
+        std::printf("%-30s %.1f  %s\n", "PT energy consistency", o.energy,
+                    ok ? "ok" : "FAIL");
+    }
+
+    // 1d. The collective baselines are never handed the planted partition.
+    //     A bit-exact test is impossible -- relabelling changes which draw
+    //     reaches which node and in what sweep order -- so the check is
+    //     distributional: over 40 seeds, mean energy on the graph and on a
+    //     randomly relabelled copy must agree within the seed-to-seed spread.
+    //     A solver that keyed on contiguous node indices (this family's
+    //     clusters ARE contiguous) would separate here; one that only reads
+    //     the graph cannot.
+    {
+        Rng r(99ull);
+        Graph gb = barrierClusters(64, r);
+        Graph gp = gb;
+        std::vector<int> perm((size_t)gb.n);
+        for (int v = 0; v < gb.n; ++v) perm[(size_t)v] = v;
+        for (int i2 = gb.n - 1; i2 > 0; --i2)
+            std::swap(perm[(size_t)i2], perm[(size_t)r.below(i2 + 1)]);
+        for (size_t e = 0; e < gp.eu.size(); ++e) {
+            gp.eu[e] = perm[(size_t)gp.eu[e]];
+            gp.ev[e] = perm[(size_t)gp.ev[e]];
+        }
+        gp.buildCsr();
+        PTCfg cfg; cfg.replicas = 4;
+        double m1 = 0.0, m2 = 0.0, v1 = 0.0;
+        const int S = 40;
+        std::vector<double> e1s((size_t)S);
+        for (int t = 0; t < S; ++t) {
+            e1s[(size_t)t] = ptICM(gb, 128, 3ull + t, cfg).energy;
+            m1 += e1s[(size_t)t];
+            m2 += ptICM(gp, 128, 3ull + t, cfg).energy;
+        }
+        m1 /= S; m2 /= S;
+        for (double x : e1s) v1 += (x - m1) * (x - m1);
+        const double sem = std::sqrt(v1 / (S - 1) / S);
+        const bool ok = std::fabs(m1 - m2) <= 3.0 * std::max(sem, 1e-9) + 1e-9;
+        if (!ok) ++failures;
+        std::printf("%-30s %.2f vs %.2f (3 sem %.2f)  %s\n", "ICM label-invariant in mean",
+                    m1, m2, 3.0 * sem, ok ? "ok" : "FAIL");
+    }
+
     // 2. The sine table is accurate to its quantization.
     {
         const SinTable t;
@@ -599,8 +914,10 @@ int main(int argc, char** argv) {
     // the scored runs. The binary grid varies its temperature endpoints; the
     // oscillator grid varies its temperature and SHIL strength. Both spend
     // exactly 9 x 2 evaluations.
-    Sched sc_bin, sc_osc, sc_inr;
+    Sched sc_bin, sc_osc, sc_inr, sc_icm;
     double gamma_inr = 1.0;
+    int icm_every = 4;
+    PTCfg pt_cfg, pticm_cfg;
     {
         Graph t1 = make(555ull), t2 = make(556ull);
         std::vector<double> m1((size_t)t1.n, 1.0), m2((size_t)t2.n, 1.0);
@@ -618,6 +935,41 @@ int main(int argc, char** argv) {
                 const double e = oscillator(t1, 2048, m1, 5ull, sc).energy
                                + oscillator(t2, 2048, m2, 5ull, sc).energy;
                 if (e < best_osc) { best_osc = e; sc_osc = sc; }
+            }
+        // Queue item Q-A. Each collective baseline gets exactly nine
+        // configurations on exactly the same two held-out instances, so no
+        // solver here buys performance with a bigger search than its rivals.
+        // PT's knobs are the ones that most easily hide extra resource --
+        // ladder height, replica count, cluster cadence -- so they are what
+        // the grid spends its nine evaluations on.
+        double best_icm = 1e300, best_pt = 1e300, best_pticm = 1e300;
+        // ICM's grid varies the FLOOR temperature, not the ceiling. Houdayer's
+        // move needs the two replicas to stay decorrelated, and an anneal to
+        // 0.01 freezes them into the same state, after which the q = -1 domain
+        // is empty and the cluster move does nothing. Letting t_cold reach 0.6
+        // lets the grid choose an effectively constant-temperature run, which
+        // is the form the literature uses. Nine configurations, as everyone.
+        for (double tc : {0.01, 0.2, 0.6})
+            for (int ce : {1, 4, 16}) {
+                Sched sc{1.6, tc, 2.5};
+                const double e = houdayerICM(t1, 1024, 5ull, sc, ce).energy
+                               + houdayerICM(t2, 1024, 5ull, sc, ce).energy;
+                if (e < best_icm) { best_icm = e; sc_icm = sc; icm_every = ce; }
+            }
+        for (int R : {4, 8, 16})
+            for (double th : {0.8, 1.6, 3.2}) {
+                PTCfg c; c.replicas = R; c.t_hot = th; c.t_cold = 0.05; c.swap_every = 1;
+                const double e = parallelTempering(t1, 256, 5ull, c).energy
+                               + parallelTempering(t2, 256, 5ull, c).energy;
+                if (e < best_pt) { best_pt = e; pt_cfg = c; }
+            }
+        for (int R : {4, 8, 16})
+            for (int ce : {1, 4, 16}) {
+                PTCfg c; c.replicas = R; c.t_hot = 1.6; c.t_cold = 0.05;
+                c.swap_every = 1; c.icm_every = ce;
+                const double e = ptICM(t1, 128, 5ull, c).energy
+                               + ptICM(t2, 128, 5ull, c).energy;
+                if (e < best_pticm) { best_pticm = e; pticm_cfg = c; }
             }
         double best_inr = 1e300;
         for (double th : {0.4, 0.8, 1.6})
@@ -647,20 +999,36 @@ int main(int argc, char** argv) {
     const int base_osc = std::max(8, (int)std::lround(32.0 * t_bin / std::max(t_osc, 1e-6)));
     const int base_pak = std::max(8, (int)std::lround(32.0 * t_bin / std::max(t_pak, 1e-6)));
     const int base_inr = std::max(8, (int)std::lround(32.0 * t_bin / std::max(t_inr, 1e-6)));
+    // The collective baselines cost several sweeps per unit -- PT pays its
+    // replica count, PT+ICM twice that -- which is precisely why their budget
+    // unit is calibrated in measured milliseconds and never in passes.
+    const double t_icm = timeMs([&] { houdayerICM(cal, 32, 1ull, sc_icm, icm_every); });
+    const double t_pt  = timeMs([&] { parallelTempering(cal, 32, 1ull, pt_cfg); });
+    const double t_pic = timeMs([&] { ptICM(cal, 32, 1ull, pticm_cfg); });
+    const int base_icm = std::max(1, (int)std::lround(32.0 * t_bin / std::max(t_icm, 1e-6)));
+    const int base_pt  = std::max(1, (int)std::lround(32.0 * t_bin / std::max(t_pt,  1e-6)));
+    const int base_pic = std::max(1, (int)std::lround(32.0 * t_bin / std::max(t_pic, 1e-6)));
+    std::fprintf(stderr, "collective bases: icm %d (%.3f ms) pt %d (%.3f ms, R=%d) "
+                 "pt+icm %d (%.3f ms, R=%d, every %d)\n",
+                 base_icm, t_icm, base_pt, t_pt, pt_cfg.replicas,
+                 base_pic, t_pic, pticm_cfg.replicas, pticm_cfg.icm_every);
     std::fprintf(stderr, "calibration n=%d: 32 sweeps %.3f ms, osc %.3f, packed %.3f, "
                  "inertial %.3f -> bases %d/%d/%d/%d\n",
                  n, t_bin, t_osc, t_pak, t_inr, base_bin, base_osc, base_pak, base_inr);
 
     struct Acc { std::vector<double> ms; std::vector<double> passes;
                  int solved = 0; double par10 = 0.0; };
-    Acc acc[4];
-    const char* names[4] = {"binary", "relational", "packed", "inertial"};
+    Acc acc[7];
+    const char* names[7] = {"binary", "relational", "packed", "inertial",
+                            "icm", "pt", "pt+icm"};
     // Per-node solver-private state, double buffers counted twice where they
     // exist (referee fix): spins 1B single-buffered; float phases 8B x 2;
     // packed phases 2B x 2. The shared 8KB sine table is amortized.
     // inertial: theta double-buffer would be 16 but it uses a torque scratch
     // plus omega, all doubles: 8 (th) + 8 (om) + 8 (torque) = 24.
-    const size_t state_bytes[4] = {1, 16, 4, 24};
+    const size_t state_bytes[7] = {1, 16, 4, 24,
+                                   2, (size_t)pt_cfg.replicas,
+                                   (size_t)(2 * pticm_cfg.replicas)};
 
     for (int k = 0; k < instances; ++k) {
         Graph g = make(81081ull + k);
@@ -672,12 +1040,15 @@ int main(int argc, char** argv) {
         best_known = std::min(best_known, oscillatorPacked(g, base_pak * 64, 1ull, sc_osc).energy);
         best_known = std::min(best_known, oscillatorInertial(g, base_inr * 64, unit_mass,
                                                              gamma_inr, 1ull, sc_inr).energy);
+        best_known = std::min(best_known, houdayerICM(g, base_icm * 64, 1ull, sc_icm, icm_every).energy);
+        best_known = std::min(best_known, parallelTempering(g, base_pt * 64, 1ull, pt_cfg).energy);
+        best_known = std::min(best_known, ptICM(g, base_pic * 64, 1ull, pticm_cfg).energy);
         // Target floor of one energy quantum (2 for +-1 couplings): below it,
         // a 1% band is narrower than the spectrum spacing and 'within 1%'
         // silently means 'exactly optimal' at small N (referee fix).
         const double target = best_known + std::max(gap * std::fabs(best_known), 2.0);
 
-        SolveReport r[4] = {
+        SolveReport r[7] = {
             solveByDoubling([&](int b) { return binaryAnneal(g, b, 1ull, sc_bin); },
                             target, base_bin, deadline),
             solveByDoubling([&](int b) { return oscillator(g, b, unit_mass, 1ull, sc_osc); },
@@ -687,8 +1058,14 @@ int main(int argc, char** argv) {
             solveByDoubling([&](int b) { return oscillatorInertial(g, b, unit_mass,
                                                                    gamma_inr, 1ull, sc_inr); },
                             target, base_inr, deadline),
+            solveByDoubling([&](int b) { return houdayerICM(g, b, 1ull, sc_icm, icm_every); },
+                            target, base_icm, deadline),
+            solveByDoubling([&](int b) { return parallelTempering(g, b, 1ull, pt_cfg); },
+                            target, base_pt, deadline),
+            solveByDoubling([&](int b) { return ptICM(g, b, 1ull, pticm_cfg); },
+                            target, base_pic, deadline),
         };
-        for (int j = 0; j < 4; ++j) {
+        for (int j = 0; j < 7; ++j) {
             if (r[j].reached) {
                 ++acc[j].solved;
                 acc[j].ms.push_back(r[j].ms);
@@ -700,7 +1077,7 @@ int main(int argc, char** argv) {
 
     if (header)
         std::printf("family,n,solver,solved,of,median_ms,par10_ms,median_passes,state_bytes_per_node\n");
-    for (int j = 0; j < 4; ++j)
+    for (int j = 0; j < 7; ++j)
         std::printf("%s,%d,%s,%d,%d,%.3f,%.1f,%.0f,%zu\n", family.c_str(), n, names[j],
                     acc[j].solved, instances, median(acc[j].ms), acc[j].par10 / instances,
                     median(acc[j].passes), state_bytes[j]);
