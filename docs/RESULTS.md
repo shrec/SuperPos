@@ -2950,9 +2950,10 @@ an off-by-one in the majority threshold or a re-seeding path that drifted by one
 run would show here and in nothing else.
 
     HRN 00000190 00000015 80480001 000001961925
-        runs=400  solves=21  vec=0x80480001  cycles=26,613,029
+        runs=400  solves=21  vec=0x80480001  cycles=26,614,053
 
     reference: runs,400,solves,21,vec32,80480001
+    simulation of the same top: runs 400 solves 21 vec 80480001 cycles 26614053
 
 400 runs, **21 solves**, and the same 21 runs. Three independent captures, 129
 of 131 whole frames identical. The reference's per-run string for the first 32
@@ -2967,9 +2968,18 @@ same 400 trajectories from the same seeds and got the same 21 solutions:
 | | 400 runs × 256 sweeps | per run | `TTS(0.99)` |
 |---|---:|---:|---:|
 | CPU, one i5-14400F core | **164.74 ms** | 411.8 µs | 35.17 ms |
-| FPGA harness at 50 MHz | **532.26 ms** | 1.3307 ms | 113.63 ms |
+| FPGA harness at 50 MHz | **532.28 ms** | 1,330.7 µs | 113.63 ms |
 
     A_hw = 0.310    the board is 3.23x slower
+
+The board's 26,614,053 cycles are **exactly** the simulation's, for the whole
+400-run measurement — 26.6 million cycles of restart controller, re-seeding and
+detector with no drift at all. That equality was in doubt for an hour by my own
+arithmetic: `0x1961925` was read as 26,613,029, a 1,024-cycle "divergence" that
+sent two 9-minute simulations chasing a difference that did not exist. Recorded
+because it is the second time in this hardware campaign that a hand-converted
+hex value manufactured a phantom discrepancy (exp 59 had the same shape), and
+the fix is mechanical: convert with a tool, never by eye.
 
 The CPU figure is the fastest of five pinned repetitions (spread 2.2%), which
 is the conservative choice on a host carrying its owner's background work. The

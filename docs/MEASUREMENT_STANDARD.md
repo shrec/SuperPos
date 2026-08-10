@@ -10,6 +10,20 @@ They are binding on every benchmark added to this repository.
 
 ---
 
+## Rule 0 — convert with a tool, never by eye
+
+Hardware reports in hex. Twice in the FPGA campaign a hand-converted hex value
+manufactured a discrepancy that did not exist: exp 59's `0x1FF7E2` and exp 61's
+`0x1961925` were each mis-read by a mental conversion, the first producing a
+"256-cycle divergence" and the second a "1,024-cycle divergence" between
+simulation and silicon. Both cost real time — the second cost two nine-minute
+simulations — chasing nothing.
+
+A number that crosses a radix boundary is converted by a tool and the
+conversion is shown, in the same way a measurement is reported with its
+instrument. This is Rule 0 because it precedes every other rule: a comparison
+cannot be honest if the numbers entering it were transcribed wrong.
+
 ## Rule 1 — The measurement is time-to-solution, not quality-at-fixed-work
 
 **State the problem, state the quality that counts as solving it, then measure
@@ -125,8 +139,10 @@ trustworthy, and that only holds if the reversals stay visible.
 
 ## Pre-run checklist
 
-Answer all eight in writing before starting a comparison:
+Answer all nine in writing before starting a comparison:
 
+0. Did every number that crossed a radix boundary get converted by a tool,
+   with the conversion shown?
 1. What is the problem, and what energy counts as solving it?
 2. Who set the target, and did every method contribute to it?
 3. What does one unit of work cost for each method, in wall-clock, measured?

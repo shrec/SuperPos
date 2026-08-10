@@ -104,9 +104,10 @@ lanes buy exactly nothing (exp 58, result 3). Remaining, in value order:
    extra logic elements (86% of the part in total) buy a restart controller, a
    splitmix64 re-seeder and the exp-45 success criterion in gates. Over 400
    independent 256-sweep trajectories the board reported 21 solves *and the
-   same 21 runs* as the reference (`solve_vec = 0x80480001`), which turned
-   `A_hw` from a composition into a direct measurement: 532.26 ms on the board
-   against 164.74 ms on one CPU core, `A_hw = 0.310`.
+   same 21 runs* as the reference (`solve_vec = 0x80480001`), with a cycle
+   counter exactly equal to simulation's over all 26.6 million cycles. That
+   turned `A_hw` from a composition into a direct measurement: 532.28 ms on the
+   board against 164.74 ms on one CPU core, `A_hw = 0.310`.
 4. **The per-cluster causal corrector** (front detect, coherence, Z
    accumulator, lock timer → local unlock), which exp 55 measured as strictly
    better than checkpoint rollback. `z_crit` is already a port and deliberately
