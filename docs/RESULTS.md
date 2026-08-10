@@ -2206,3 +2206,87 @@ the earlier "16 bits suffice" upper bound falls to "4 bits suffice, in the
 measured regime, for state" — with the honest scope that a full 4-bit
 datapath (quantized arithmetic and noise, not only state) is the remaining
 step between this number and a hardware cost model.
+
+---
+
+## Experiment 47 — coherent drive: the second stall test also fails, and says why
+
+The user's diagnosis of 45b was exact: the quantity of force is not the
+point, its organization is. Two sharper statistics were built accordingly —
+directed work W_C = int tau_C dphi_C (torque projected on the cluster's
+actual rotation) and the torque-velocity correlation <tau*omega>.
+
+Measured (25 cascade runs, 132 flipped vs 43 stalled cluster-records):
+
+| statistic | flipped | stalled |
+|---|---:|---:|
+| directed work W_C | 6.34 | 5.86 |
+| torque-velocity correlation | 0.221 | 0.202 |
+
+Direction is right, separation is negligible. The reason is now clear and
+is itself the finding: **the flip is a temporally localized event** —
+roughly 10^2 steps out of 10^4 — and ANY whole-run integral dilutes it into
+equilibrium noise; a stalled cluster downstream of a dead front contributes
+pure equilibrium statistics indistinguishable from a flipped cluster's
+post-flip equilibrium. Conjecture 5.4's next (and properly targeted)
+operationalization is event-aligned: the same statistics windowed around
+front arrival. Two falsified attempts are the conjecture's recorded state.
+
+---
+
+## Experiment 48 — the minimal alphabet: q* = 6-8, and the threshold is the
+volume-boundary crossover
+
+The question named as one of the most valuable in the project: how many
+local states does a node need for the collective move topology to exist?
+Measured with TWO dynamics on the cascade landscape — the snapped-Langevin
+q-state register, and the pure q-state clock Metropolis (single-node +-1
+steps: the transistor-native primitive, no continuous dynamics anywhere) —
+plus the clock escape barrier against a prediction fixed in advance
+(Proposition 6.5: one clock step between neighbors costs W(1-cos 2pi/q),
+so B_vol(q) ~ B(2)(1-cos 2pi/q)/2).
+
+| q | Langevin cascade /25 | clock cascade /25 | clock barrier | prediction |
+|---:|---:|---:|---:|---:|
+| 2 | 0 | 1 | 28.0 | 30.0 |
+| 3 | 2 | 1 | (censored) | 22.5 |
+| 4 | 1 | 1 | 25.0 | 15.0 |
+| 5 | 3 | 1 | (censored) | 10.4 |
+| 6 | 9 | 12 | 8.5 | 7.5 |
+| 8 | 16 | 19 | 5.7 | 4.4 |
+| 12 | 15 | 16 | 5.4 | 2.0 |
+| 16 | 18 | 21 | 5.7 | 1.1 |
+
+Three results in one table.
+
+**1. The minimal alphabet is q* = 6-8, in both dynamics.** Two states are
+Ising and dead; four states are still dead; six states carry half the
+cascades; eight states reach the continuum plateau. The user's "2-bit node"
+(q=4) is NOT enough; the "3-bit node" (q=8) is fully sufficient, with the
+knee at q=6.
+
+**2. The threshold has a mechanism, and it was predicted before it was
+measured.** The clock barrier follows the volume law B(2)(1-cos 2pi/q)/2
+down to q=8, then FLOORS at ~5.5 — the boundary barrier, which q cannot
+touch. The functional threshold sits exactly where the falling volume
+barrier crosses the flat boundary barrier: q* = 2pi/arccos(1-2*B_bnd/B(2))
+~ 7.5 predicted, 6-8 observed. **q is a rheostat carrying one
+representation continuously from volume-barrier (Ising) to
+boundary-barrier (XY) physics; the minimal alphabet is the crossover
+point.**
+
+**3. The digital primitive is real.** The pure clock Metropolis — a 3-bit
+integer per node, +-1 proposals, one cosine table of eight entries —
+completes MORE cascades than the snapped continuous dynamics (19-21 vs
+16-18 of 25). No phases, no floats, no Kuramoto: a q-state digital element
+with relational couplings already owns the collective move topology. This
+is the strongest hardware statement in the repository: the effect never
+needed analog precision OR continuous dynamics — it needs state-space
+connectivity, and eight states of it suffice.
+
+Scope, recorded: odd-q escape rows are censored because the Ising ground
+energy is unreachable on an odd-q grid with antiferromagnetic boundary
+edges (pi is not a grid angle) — a target-definition artifact; q=4's
+barrier (25.0) exceeds the ideal-ordering prediction (15.0), consistent
+with finite-temperature Metropolis not following optimal orderings; one
+landscape instance per mode, 25 seeds.

@@ -186,17 +186,30 @@ struct Landscape {
 };
 
 struct ClusterTrace {
-    // per cluster: integrated |torque|/k (the dynamic budget Y_eff of
-    // Conjecture 5.4), mean and min circular concentration R after burn-in,
-    // and whether the cluster ended flipped.
-    std::vector<double> y_eff, r_mean, r_min;
-    std::vector<int> flipped;
+    // per cluster: integrated |torque|/k (the failed statistic of the first
+    // stall test), DIRECTED work W = int tau dphi (torque projected on the
+    // cluster's actual rotation), torque-velocity correlation sums, mean and
+    // min circular concentration R after burn-in, and final flip status.
+    // The 45b lesson: unsigned torque is fluctuation-dominated; only the
+    // component aligned with the collective motion can distinguish a cluster
+    // that is being driven from one that is only being shaken.
+    std::vector<double> y_eff, work, sum_tw, sum_t2, sum_w2, r_mean, r_min;
+    std::vector<double> prev_phi;
+    std::vector<int> flipped, have_prev;
+    void init(int m) {
+        y_eff.assign((size_t)m, 0.0); work.assign((size_t)m, 0.0);
+        sum_tw.assign((size_t)m, 0.0); sum_t2.assign((size_t)m, 0.0);
+        sum_w2.assign((size_t)m, 0.0);
+        r_mean.assign((size_t)m, 0.0); r_min.assign((size_t)m, 1.0);
+        prev_phi.assign((size_t)m, 0.0);
+        flipped.assign((size_t)m, 0); have_prev.assign((size_t)m, 0);
+    }
 };
 
 static void relationalRun(const Landscape& L, int steps0, unsigned long long seed,
                           std::vector<signed char>& out,
                           std::vector<std::vector<int>>* flip_step,
-                          int qbits = 0, ClusterTrace* trace = nullptr) {
+                          int qstates = 0, ClusterTrace* trace = nullptr) {
     const Graph& g = L.g;
     Rng rng(seed);
     std::vector<double> th((size_t)g.n), fresh((size_t)g.n);
@@ -211,11 +224,11 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
     const double ks_max = 1.5, t_hot = 0.8, t_cold = 0.01;
     const double dt = std::min(0.1, 1.5 / (2.0 * ks_max + degree_w));
     const int steps = (int)std::lround(steps0 * 0.1 / dt);
-    // Phase quantization emulating a B-bit phase register: the state is
-    // snapped to the grid after every update. Arithmetic stays double, so
-    // this isolates STATE precision; table precision was measured separately
-    // (experiment 42's packed solver, 16-bit state + 4096-entry LUT).
-    const double qstep = qbits > 0 ? (2.0 * M_PI) / (double)(1u << qbits) : 0.0;
+    // Phase quantization to q angular states (a clock register): the state is
+    // snapped to multiples of 2*pi/q after every update. Arithmetic stays
+    // double -- this isolates STATE cardinality, the question being how many
+    // local states are needed for the collective path to exist at all.
+    const double qstep = qstates > 0 ? (2.0 * M_PI) / (double)qstates : 0.0;
 
     const int m = (int)L.members.size();
     std::vector<int> sign((size_t)m, 0);
@@ -237,7 +250,7 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
             fresh[v] = th[v] + dt * torque + std::sqrt(2.0 * temp * dt) * rng.normal();
         }
         std::swap(th, fresh);
-        if (qbits > 0)
+        if (qstates > 0)
             for (int v = 0; v < g.n; ++v)
                 th[v] = qstep * std::round(th[v] / qstep);
         if (trace && step >= steps / 8) {
@@ -254,6 +267,20 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
                 trace->y_eff[c] += std::fabs(torque_c) * dt / L.members[c].size();
                 trace->r_mean[c] += r;
                 trace->r_min[c] = std::min(trace->r_min[c], r);
+                const double phi = std::atan2(sy, sx);
+                if (trace->have_prev[c]) {
+                    double dphi = phi - trace->prev_phi[c];
+                    while (dphi > M_PI) dphi -= 2.0 * M_PI;
+                    while (dphi < -M_PI) dphi += 2.0 * M_PI;
+                    const double tau_n = torque_c / L.members[c].size();
+                    const double omega = dphi / dt;
+                    trace->work[c] += tau_n * dphi;          // directed work
+                    trace->sum_tw[c] += tau_n * omega;
+                    trace->sum_t2[c] += tau_n * tau_n;
+                    trace->sum_w2[c] += omega * omega;
+                }
+                trace->prev_phi[c] = phi;
+                trace->have_prev[c] = 1;
             }
         }
         if (flip_step) {
@@ -305,6 +332,97 @@ static void binaryRun(const Landscape& L, int sweeps, unsigned long long seed,
         }
         if (energy < best) { best = energy; out = s; }
     }
+}
+
+
+// The q-state clock register with LOCAL moves: each node holds c in {0..q-1},
+// a proposal moves one node by +-1 step of 2*pi/q, Metropolis-accepted. This
+// is the transistor-native primitive: a 2-3 bit node with relational
+// couplings, no continuous dynamics anywhere. Prediction fixed in advance
+// (MATHEMATICS.md): a neighbor one step behind costs W(1 - cos(2*pi/q)) per
+// edge instead of 2W, so the cluster-flip barrier scales as
+//     B(q) ~ B(2) * (1 - cos(2*pi/q)) / 2,
+// and q itself is a rheostat on the volume barrier.
+static double clockEnergy(const Graph& g, const std::vector<int>& c, int q) {
+    double e = 0.0;
+    for (int k = 0; k < g.edges(); ++k)
+        e += g.ej[k] * std::cos(2.0 * M_PI * (c[g.eu[k]] - c[g.ev[k]]) / q);
+    for (int v = 0; v < g.n; ++v) e += g.field[v] * std::cos(2.0 * M_PI * c[v] / q);
+    return e;
+}
+
+static void clockRun(const Landscape& L, int q, int sweeps, unsigned long long seed,
+                     double t_hot, double t_cold, std::vector<signed char>& out,
+                     const std::vector<int>* start = nullptr, double* barrier = nullptr,
+                     double ground = 0.0, bool* escaped = nullptr) {
+    const Graph& g = L.g;
+    Rng rng(seed);
+    std::vector<int> c((size_t)g.n);
+    if (start) c = *start;
+    else for (int v = 0; v < g.n; ++v) c[v] = rng.below(q);
+    std::vector<double> ctab((size_t)q);
+    for (int j = 0; j < q; ++j) ctab[j] = std::cos(2.0 * M_PI * j / q);
+    auto localE = [&](int v, int cv) {
+        double e = 0.0;
+        for (int k = g.row[v]; k < g.row[v + 1]; ++k) {
+            int d = cv - c[g.adj_v[k]]; d %= q; if (d < 0) d += q;
+            e += g.adj_j[k] * ctab[d];
+        }
+        int d = cv % q; if (d < 0) d += q;
+        return e + g.field[v] * ctab[d];
+    };
+    double energy = clockEnergy(g, c, q);
+    const double e0 = energy;
+    double peak = energy;
+    if (escaped) *escaped = false;
+    for (int sweep = 0; sweep < sweeps; ++sweep) {
+        const double frac = (sweeps > 1) ? (double)sweep / (sweeps - 1) : 1.0;
+        const double temp = t_hot * std::pow(t_cold / t_hot, frac);
+        for (int v = 0; v < g.n; ++v) {
+            const int stepdir = (q == 2) ? 1 : (rng.uniform() < 0.5 ? 1 : q - 1);
+            const int prop = (c[v] + stepdir) % q;
+            const double delta = localE(v, prop) - localE(v, c[v]);
+            if (delta <= 0.0 || rng.uniform() < std::exp(-delta / temp)) {
+                c[v] = prop;
+                energy += delta;
+                peak = std::max(peak, energy);
+                if (escaped && !*escaped && energy <= ground + 1e-9) {
+                    *escaped = true;
+                    if (barrier) *barrier = peak - e0;
+                }
+            }
+        }
+    }
+    out.assign((size_t)g.n, 1);
+    for (int v = 0; v < g.n; ++v) {
+        int d = c[v] % q; if (d < 0) d += q;
+        out[v] = ctab[d] >= 0.0 ? 1 : -1;
+    }
+}
+
+// Two complete-8 clusters, 2 antiferro boundary edges, planted trap: the
+// escape instance for the clock barrier law.
+static Landscape makeEscapePair(unsigned long long seed) {
+    Landscape L;
+    Rng rng(seed);
+    const int k = 8;
+    std::vector<std::pair<int, int>> edges;
+    for (int c = 0; c < 2; ++c) {
+        L.topo.push_back("complete");
+        internalEdges("complete", k, rng, edges);
+        L.lambda2.push_back((double)k);
+        L.members.push_back({});
+        for (int v = 0; v < k; ++v) {
+            L.cluster_of.push_back(c);
+            L.members[c].push_back(c * k + v);
+        }
+        L.g.n += k;
+        for (auto& e : edges) L.g.addEdge(c * k + e.first, c * k + e.second, -1);
+    }
+    for (int e = 0; e < 2; ++e)
+        L.g.addEdge(rng.below(k), k + rng.below(k), 1);
+    L.g.buildCsr();
+    return L;
 }
 
 // ------------------------------------------------------------ the landscapes
@@ -482,7 +600,7 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false;
+    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false;
     int seeds = 25;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -490,10 +608,79 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--cascade")) cascade = true;
         else if (!std::strcmp(argv[i], "--stall")) stall = true;
         else if (!std::strcmp(argv[i], "--bits")) bits_mode = true;
+        else if (!std::strcmp(argv[i], "--qscan")) qscan = true;
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
     }
     if (check) return selfCheck();
 
+
+
+    if (qscan) {
+        // How many local states does the collective path need? Two dynamics:
+        // snapped Langevin (continuous update, q-state register) and the pure
+        // q-state clock Metropolis (single-node +-1 steps -- the digital
+        // primitive). Plus the clock barrier law against its prediction.
+        std::printf("q,langevin_cascade,clock_cascade,of,clock_escapes,clock_B,clock_B_pred\n");
+        Landscape LC = makeCascadeLandscape(13ull);
+        const int mc = (int)LC.members.size();
+        Landscape LE = makeEscapePair(21ull);
+        std::vector<signed char> gnd((size_t)LE.g.n), trap((size_t)LE.g.n, 1);
+        for (int v = 0; v < LE.g.n; ++v) gnd[v] = v < 8 ? 1 : -1;
+        const double e_ground = ising(LE.g, gnd);
+        const double b2 = 30.0;   // measured Ising barrier at k=8 (exp 43)
+        for (int q : {2, 3, 4, 5, 6, 8, 12, 16}) {
+            int lang = 0;
+            for (int seed = 0; seed < seeds; ++seed) {
+                std::vector<signed char> s;
+                relationalRun(LC, 8192, 500ull + seed, s, nullptr, q, nullptr);
+                bool all = true;
+                for (int c = 0; c < mc; ++c) {
+                    int total = 0;
+                    for (int v : LC.members[c]) total += s[v];
+                    all = all && total < 0;
+                }
+                if (all) ++lang;
+            }
+            int clock_done = 0;
+            for (int seed = 0; seed < seeds; ++seed) {
+                std::vector<signed char> s;
+                clockRun(LC, q, 8192, 700ull + seed, 1.6, 0.005, s);
+                bool all = true;
+                for (int c = 0; c < mc; ++c) {
+                    int total = 0;
+                    for (int v : LC.members[c]) total += s[v];
+                    all = all && total < 0;
+                }
+                if (all) ++clock_done;
+            }
+            // clock escape barrier at fixed temperatures, best-of grid
+            int best_esc = -1;
+            double best_b = -1.0;
+            for (double temp : {0.4, 0.6, 1.0, 1.6}) {
+                int esc = 0;
+                std::vector<double> bs;
+                for (int seed = 0; seed < seeds; ++seed) {
+                    std::vector<signed char> s;
+                    std::vector<int> start((size_t)LE.g.n, 0);
+                    double barrier = 0.0;
+                    bool escaped = false;
+                    Landscape& LEx = LE;
+                    clockRun(LEx, q, 20000, 900ull + seed, temp, temp, s,
+                             &start, &barrier, e_ground, &escaped);
+                    if (escaped) { ++esc; bs.push_back(barrier); }
+                }
+                std::sort(bs.begin(), bs.end());
+                const double medb = bs.empty() ? -1.0 : bs[bs.size() / 2];
+                if (esc > best_esc || (esc == best_esc && medb >= 0 && medb < best_b)) {
+                    best_esc = esc; best_b = medb;
+                }
+            }
+            const double pred = b2 * (1.0 - std::cos(2.0 * M_PI / q)) / 2.0;
+            std::printf("%d,%d,%d,%d,%d,%.1f,%.1f\n", q, lang, clock_done, seeds,
+                        best_esc, best_b, pred);
+        }
+        return 0;
+    }
 
     if (stall) {
         // Why do cascades stall? Conjecture 5.4: the dynamic budget
@@ -501,24 +688,23 @@ int main(int argc, char** argv) {
         // separate stalled from flipped clusters. Falsified if they do not.
         Landscape L = makeCascadeLandscape(13ull);
         const int m = (int)L.members.size();
-        std::vector<double> yeff_flipped, yeff_stalled, rmin_flipped, rmin_stalled;
+        std::vector<double> yf, ys, rf, rs, wf, ws, cf, cs;
         int completed = 0;
         for (int seed = 0; seed < seeds; ++seed) {
             ClusterTrace tr;
-            tr.y_eff.assign((size_t)m, 0.0);
-            tr.r_mean.assign((size_t)m, 0.0);
-            tr.r_min.assign((size_t)m, 1.0);
-            tr.flipped.assign((size_t)m, 0);
+            tr.init(m);
             std::vector<signed char> s;
             relationalRun(L, 8192, 500ull + seed, s, nullptr, 0, &tr);
             bool all = true;
             for (int c = 0; c < m; ++c) all = all && tr.flipped[c];
             if (all) ++completed;
             for (int c = 1; c < m; ++c) {           // cluster 0 is field-driven
-                if (tr.flipped[c]) { yeff_flipped.push_back(tr.y_eff[c]);
-                                     rmin_flipped.push_back(tr.r_min[c]); }
-                else               { yeff_stalled.push_back(tr.y_eff[c]);
-                                     rmin_stalled.push_back(tr.r_min[c]); }
+                const double corr = tr.sum_tw[c] /
+                    std::max(1e-12, std::sqrt(tr.sum_t2[c] * tr.sum_w2[c]));
+                if (tr.flipped[c]) { yf.push_back(tr.y_eff[c]); rf.push_back(tr.r_min[c]);
+                                     wf.push_back(tr.work[c]); cf.push_back(corr); }
+                else               { ys.push_back(tr.y_eff[c]); rs.push_back(tr.r_min[c]);
+                                     ws.push_back(tr.work[c]); cs.push_back(corr); }
             }
         }
         auto med = [](std::vector<double> v) {
@@ -527,11 +713,11 @@ int main(int argc, char** argv) {
             return v[v.size() / 2];
         };
         std::printf("completed,%d,of,%d\n", completed, seeds);
-        std::printf("group,count,median_Y_eff,median_R_min\n");
-        std::printf("flipped,%zu,%.3f,%.3f\n", yeff_flipped.size(),
-                    med(yeff_flipped), med(rmin_flipped));
-        std::printf("stalled,%zu,%.3f,%.3f\n", yeff_stalled.size(),
-                    med(yeff_stalled), med(rmin_stalled));
+        std::printf("group,count,median_Y_eff,median_R_min,median_directed_work,median_tau_omega_corr\n");
+        std::printf("flipped,%zu,%.3f,%.3f,%.3f,%.3f\n", yf.size(), med(yf), med(rf),
+                    med(wf), med(cf));
+        std::printf("stalled,%zu,%.3f,%.3f,%.3f,%.3f\n", ys.size(), med(ys), med(rs),
+                    med(ws), med(cs));
         return 0;
     }
 
@@ -542,7 +728,7 @@ int main(int argc, char** argv) {
         // clusters in the predict landscape at the shortest schedule),
         // and per-cluster resolution on the predict landscape.
         std::printf("bits,cascade_completed,of,predict_mean_correct,mean_R\n");
-        for (int qb : {16, 12, 10, 8, 6, 4}) {
+        for (int qb : {65536, 4096, 1024, 256, 64, 16}) {
             Landscape LC = makeCascadeLandscape(13ull);
             const int mc = (int)LC.members.size();
             int completed = 0;
@@ -564,10 +750,7 @@ int main(int argc, char** argv) {
             long long r_count = 0;
             for (int seed = 0; seed < 10; ++seed) {
                 ClusterTrace tr;
-                tr.y_eff.assign((size_t)mp, 0.0);
-                tr.r_mean.assign((size_t)mp, 0.0);
-                tr.r_min.assign((size_t)mp, 1.0);
-                tr.flipped.assign((size_t)mp, 0);
+                tr.init(mp);
                 std::vector<signed char> s;
                 relationalRun(LP, 8192, 900ull + seed, s, nullptr, qb, &tr);
                 scorePredict(LP, s, acc);

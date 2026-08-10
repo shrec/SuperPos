@@ -172,12 +172,19 @@ Falsified if stalled and non-stalled clusters have indistinguishable
 *Status (exp 45b, first test): the operationalization via `∫|τ_C|dt` and
 `min R_C` FAILED to separate stalled from flipped clusters (medians 34.8
 vs 35.5 and 0.869 vs 0.874 over 43/132 cluster-runs).* The unsigned-torque
-integral is dominated by thermal fluctuation, not coherent drive. The
-conjecture remains open under a sharper statistic — the signed torque
-projected on the rotation direction, or its low-frequency component — and
-is falsified as first operationalized. Recorded per
-`DOCUMENTATION_STANDARD.md`: a negative test is not deleted, it is the
-current state of the conjecture.
+integral is dominated by thermal fluctuation, not coherent drive.
+
+*Status (exp 47, second test): the coherent-drive statistics also fail as
+whole-run integrals — directed work `W_C = ∫ τ_C dφ_C` gives medians 6.34
+(flipped) vs 5.86 (stalled), and the torque–velocity correlation
+`⟨τ_C φ̇_C⟩/√(⟨τ²⟩⟨φ̇²⟩)` gives 0.221 vs 0.202.* The flip is a temporally
+localized event (~10² steps of ~10⁴); any whole-run integral dilutes it
+into equilibrium noise, and stalled clusters downstream of a dead front
+contribute pure equilibrium statistics indistinguishable from a flipped
+cluster's post-flip equilibrium. The conjecture remains open under an
+**event-aligned** statistic: the same quantities windowed around front
+arrival at each cluster. Two falsified operationalizations are the current
+state of this conjecture, per `DOCUMENTATION_STANDARD.md`.
 
 ## 6. Sequential collective computation
 
@@ -208,6 +215,47 @@ subclusters), the circular concentration over planted clusters reaches
 `R = 0.87–0.96` against a matched-random null of `0.26–0.37` at every
 checkpoint, with nothing but the couplings supplied. (Exp 43,
 `--discover`.)
+
+**Proposition 6.5 (clock step cost).** In the `q`-state clock model
+(`θ ∈ {2πj/q}`), two neighbors one step apart cost `W(1 − cos 2π/q)` per
+edge above alignment, against `2W` for an Ising-broken edge. Hence a
+flip-once rotation path of a cluster has volume barrier
+
+    B_vol(q) ≈ B(2) · (1 − cos 2π/q) / 2,
+
+falling monotonically in `q`, while the boundary contribution `B_∂` (of
+order `2bW_b`, plus thermal overshoot) does not depend on `q`. *Corollary
+(crossover).* The measured barrier should follow
+`B(q) ≈ max(B_vol(q), B_∂)`, flooring at `B_∂` beyond
+`q* = 2π / arccos(1 − 2B_∂/B(2))`. For `B(2) = 30`, `B_∂ ≈ 5`:
+`q* ≈ 7.5`. ∎
+
+**Measured fact 6.6 (minimal q, and the mechanism of the threshold).**
+Exp 48, cascade landscape, 25 seeds, two dynamics — snapped-Langevin
+(`q`-state register, continuous update) and pure clock Metropolis
+(single-node ±1 steps, the digital primitive):
+
+| q | Langevin cascade | clock cascade | clock barrier B | B_vol prediction |
+|---:|---:|---:|---:|---:|
+| 2 | 0/25 | 1/25 | 28.0 | 30.0 |
+| 4 | 1/25 | 1/25 | 25.0 | 15.0 |
+| 6 | 9/25 | 12/25 | 8.5 | 7.5 |
+| 8 | 16/25 | 19/25 | 5.7 | 4.4 |
+| 12 | 15/25 | 16/25 | **5.4 (floor)** | 2.0 |
+| 16 | 18/25 | 21/25 | **5.7 (floor)** | 1.1 |
+
+Both dynamics transition between `q = 5` and `q = 8`, and the measured
+barrier follows `B_vol(q)` until it floors at `B_∂ ≈ 5.5` — the functional
+threshold coincides with the volume→boundary crossover of Prop 6.5
+(`q* ≈ 7.5` predicted, 6–8 observed). **`q` is a rheostat that carries the
+representation continuously from Ising (volume-barrier) to XY
+(boundary-barrier) physics, and the minimal alphabet for collective
+computation is the crossover point.** Scope: `q = 4` at 25.0 exceeds the
+ideal-ordering prediction 15.0 (finite-`T` Metropolis does not follow the
+optimal ordering, consistently with Measured fact 4.4); odd `q` escape
+rows are censored because the Ising ground energy is not representable on
+an odd-`q` grid for antiferromagnetic boundary edges (`π ∉ {2πj/q}`), an
+artifact of the target definition, recorded, not hidden.
 
 ## 7. Open formal problems
 
