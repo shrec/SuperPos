@@ -69,6 +69,27 @@ set_location_assignment PIN_91 -to clk        ;# 25 MHz
 set_location_assignment PIN_33 -to uart_tx    ;# 115200, divisor 217
 ```
 
+## The memory-timing fix (and what it did not fix)
+
+Timing analysis cleared the suspect everyone reaches for first: at 25 MHz the
+design closes with **19.7 ns of setup slack**, so the 64x64 PRNG multiply is
+not the problem. The real difference between simulation and silicon was
+memory latency, and the engine now handles it explicitly -- `state_q` and
+`csr_row` forced into logic so their reads really are combinational, `csr_ent`
+and `rom` left in M9K and read through registers with a wait state each.
+Bit-for-bit equivalence against the C++ reference **still passes** after the
+rewrite (0 of 64 mismatches), and the design fits in 21% of the logic and 34%
+of the memory with 12.7 ns of slack.
+
+That fix was necessary and is not sufficient: the board still does not report.
+The remaining symptom is not a logic bug but an instrumentation one -- the
+same bitstream, reloaded, decodes as `0x2a` on one run and `0x08` on another,
+and a fine baud sweep finds a clean single-byte lock at 115200 that does not
+correspond to any byte the design should send. Something about the board's
+clock or the CH340 link is not reproducible between loads, and that has to be
+settled with an oscilloscope or a second serial adapter rather than by
+guessing from the far end of an SSH session.
+
 ## Status
 
 Designs that run on this board, confirmed: counters driving every output pin
