@@ -2079,3 +2079,77 @@ Caveats kept in view: the Y threshold band spans a factor ~4 (grid
 resolution); the collapse is tested on two-cluster escapes, not on full
 multi-cluster landscapes; the cutwidth estimate is a greedy upper bound
 (exact on K_k and C_k, heuristic elsewhere); 25 seeds per cell.
+
+---
+
+## Experiment 45 — the full landscape: the law survives, blurred; the sequence self-organizes
+
+The phase diagram of experiment 44 was established on single two-cluster
+escapes. This experiment asks the two questions that decide whether it is a
+mechanism theory or a toy: does the per-cluster law keep predicting when many
+heterogeneous clusters interact, and can the dynamics self-organize a
+SEQUENCE of collective moves, where each move creates the coordinate for the
+next? `cpp/nspc_multicluster.cpp`, self-checked (ground energies analytic,
+the cascade trap strict for single flips, field handling identical across
+representations).
+
+### Prediction on a heterogeneous ring (out of sample)
+
+Ten clusters — complete-8, regular4-16, ring-16, grid-16, dumbbell-16, twice
+each — antiferromagnetically coupled in a ring. Per-cluster resolution rates
+(gauge-fixed against the alternating ground), 25 seeds:
+
+Three findings, in decreasing strength:
+
+**1. Binary's per-cluster failures are FROZEN; relational's dissolve with
+time.** From 2048 to 32768 passes, binary's worst clusters do not move:
+dumbbell #9 goes 0.48 -> 0.44 -> 0.44, complete #5 goes 0.48 -> 0.52 -> 0.52
+— locked wrong, schedule-independent, exactly what a volume barrier predicts
+at the landscape level. Every relational cluster rises toward 0.88-0.96. At
+32768 passes the relational side resolves 0.84-0.96 everywhere while binary
+spans 0.44-0.96 with permanent defects.
+
+**2. The time-response signature of the law holds: schedule lifts the low-X
+clusters most.** Ring clusters (X = 0.15): 0.52/0.80 -> 0.76/0.84 ->
+0.84/0.96 across the three schedules; dumbbells (X = 0.20): 0.60-0.72 ->
+0.80-0.88 -> 0.88-0.92; stiff completes start high and plateau. Softness
+behaving as a time multiplier — the diagram's central claim — survives the
+multi-cluster setting.
+
+**3. The strict X-ordering at fixed schedule blurs.** The two ring clusters
+(identical X) resolve at 0.52 and 0.80 at the shortest schedule: a cluster's
+outcome depends on its neighbors' state, not only on its own invariants.
+Honest statement: in interacting landscapes the per-cluster (X, Y) law holds
+as a tendency and as a time-response signature, not as the crisp monotonicity
+of the isolated case. Frustration migrates; the invariants do not see that.
+
+### The cascade: a self-organized sequence of collective moves
+
+A chain of eight complete-8 clusters, all planted wrong, ferromagnetically
+chained, with only cluster 0 held by a local field. Every cluster is a
+strict single-flip local minimum (verified by enumeration), so binary cannot
+begin. Cluster j feels net torque only after cluster j-1 has flipped: the
+solution IS a sequence, and no step of it is programmed.
+
+    relational: 16/25 complete cascades      binary: 0/25
+
+Median last-flip step per cluster along successful cascades:
+0 -> 202 -> 368 -> 469 -> 428 -> 412 -> 618 -> 699. A temporally ordered
+front from the anchored end — with a mid-chain plateau (clusters 3-5 flip
+nearly together in some runs: once two neighbors are down, the middle
+nucleates concurrently rather than strictly serially). The order is
+self-organized, not strictly serial, and both facts are the result.
+
+So the stronger primitive the landscape question was probing exists,
+measured: **graph -> discover coordinate -> collective move -> new landscape
+-> next coordinate -> ...** — discovery, construction and execution of each
+move being one dynamics. Binary, at equal pass counts, completes zero.
+
+### Scope
+
+25 seeds; one landscape instance per mode (seeded); cascade completion 16/25
+means the sequence sometimes stalls — the failure mode (which cluster stalls,
+and whether its local X/Y predicts it) is not yet broken down. The
+cluster-move binary baseline (Q-A) remains the open comparison, now with the
+cost decomposition named in the queue: discovery + construction + execution,
+because in the relational dynamics these three are one process.

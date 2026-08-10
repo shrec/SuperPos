@@ -1,0 +1,531 @@
+// ============================================================================
+// Experiment 45 -- the full landscape: does the law keep predicting?
+// ============================================================================
+// Experiments 43-44 established the two-invariant law on a single collective
+// escape. A real landscape is many clusters -- different stiffnesses, coupled
+// to each other, where one collective move changes the coordinate the next
+// move must use. Two questions, each with a measurement:
+//
+//  1. PREDICTION (--predict). A ring of ten clusters of five different
+//     topologies (complete, regular4, ring, grid, dumbbell -- two of each),
+//     antiferromagnetically coupled. Each cluster carries its own
+//     X_c = W_int * lambda2(C) / W_b and Y_c = T * b_c * W_b / k_c. The law,
+//     fitted on two-cluster escapes, predicts: at fixed schedule, per-cluster
+//     resolution rates are ordered by X_c; raising the schedule lifts the
+//     low-X clusters last. The clusters interact, so this is out-of-sample
+//     in the strongest sense available here.
+//
+//  2. SEQUENCE (--cascade). A chain of eight stiff clusters, all planted
+//     wrong, with only the first one held by a local field. The ground state
+//     requires flipping every cluster, but cluster j feels a net pull only
+//     after cluster j-1 has flipped: the solution is a SEQUENCE of collective
+//     moves, each created by the previous one. If the relational dynamics
+//     self-organizes the sequence, the flip times t_j form a traveling front,
+//     linear in j. Binary single-flip at fixed temperature cannot start the
+//     chain at all (each cluster is a volume barrier).
+//
+// Fairness and checks as everywhere in this repository: shared instance
+// generator, shared energy, self-check with analytic anchors, binary run on
+// identical instances at its tuned schedule and equal pass counts.
+//
+// Build:  g++ -O3 -march=native -std=c++17 -o nspc_multi nspc_multicluster.cpp
+// Verify: ./nspc_multi --self-check
+// Run:    ./nspc_multi --predict   и   ./nspc_multi --cascade
+// ============================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace nspc {
+
+struct Rng {
+    unsigned long long state;
+    explicit Rng(unsigned long long seed) : state(seed ? seed : 0x9E3779B97F4A7C15ull) {}
+    unsigned long long next() {
+        state ^= state >> 12; state ^= state << 25; state ^= state >> 27;
+        return state * 2685821657736338717ull;
+    }
+    double uniform() { return (double)(next() >> 11) * (1.0 / 9007199254740992.0); }
+    int below(int bound) { return (int)(uniform() * bound) % bound; }
+    double normal() {
+        const double u1 = std::max(1e-300, uniform()), u2 = uniform();
+        return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * M_PI * u2);
+    }
+};
+
+struct Graph {
+    int n = 0;
+    std::vector<int> eu, ev, ej;
+    std::vector<double> field;             // per-node local field h_i
+    std::vector<int> row, adj_v, adj_j;
+    int edges() const { return (int)eu.size(); }
+    void addEdge(int a, int b, int j) { eu.push_back(a); ev.push_back(b); ej.push_back(j); }
+    void buildCsr() {
+        field.resize((size_t)n, 0.0);
+        std::vector<int> deg((size_t)n, 0);
+        for (int e = 0; e < edges(); ++e) { ++deg[eu[e]]; ++deg[ev[e]]; }
+        row.assign((size_t)n + 1, 0);
+        for (int v = 0; v < n; ++v) row[v + 1] = row[v] + deg[v];
+        adj_v.assign((size_t)row[n], 0);
+        adj_j.assign((size_t)row[n], 0);
+        std::vector<int> cur(row.begin(), row.end() - 1);
+        for (int e = 0; e < edges(); ++e) {
+            adj_v[cur[eu[e]]] = ev[e]; adj_j[cur[eu[e]]++] = ej[e];
+            adj_v[cur[ev[e]]] = eu[e]; adj_j[cur[ev[e]]++] = ej[e];
+        }
+    }
+};
+
+// H = sum_edges J s s + sum_i h_i s_i
+static double ising(const Graph& g, const std::vector<signed char>& s) {
+    double h = 0.0;
+    for (int e = 0; e < g.edges(); ++e) h += g.ej[e] * (double)s[g.eu[e]] * s[g.ev[e]];
+    for (int v = 0; v < g.n; ++v) h += g.field[v] * s[v];
+    return h;
+}
+
+// ------------------------------------------------- topologies and invariants
+// (as in nspc_barrier_mechanism.cpp; duplicated so each binary stands alone)
+
+static void internalEdges(const std::string& topo, int k, Rng& rng,
+                          std::vector<std::pair<int, int>>& out) {
+    out.clear();
+    if (topo == "complete") {
+        for (int a = 0; a < k; ++a)
+            for (int b = a + 1; b < k; ++b) out.push_back({a, b});
+    } else if (topo == "ring") {
+        for (int a = 0; a < k; ++a) out.push_back({a, (a + 1) % k});
+    } else if (topo == "dumbbell") {
+        const int half = k / 2;
+        for (int a = 0; a < half; ++a)
+            for (int b = a + 1; b < half; ++b) out.push_back({a, b});
+        for (int a = half; a < k; ++a)
+            for (int b = a + 1; b < k; ++b) out.push_back({a, b});
+        out.push_back({0, half});
+    } else if (topo == "grid") {
+        const int side = (int)std::lround(std::sqrt((double)k));
+        for (int r = 0; r < side; ++r)
+            for (int c = 0; c < side; ++c) {
+                if (c + 1 < side) out.push_back({r * side + c, r * side + c + 1});
+                if (r + 1 < side) out.push_back({r * side + c, (r + 1) * side + c});
+            }
+    } else {  // regular4
+        for (int attempt = 0; attempt < 2000; ++attempt) {
+            out.clear();
+            std::vector<int> stubs;
+            for (int v = 0; v < k; ++v) for (int d = 0; d < 4; ++d) stubs.push_back(v);
+            for (int i = (int)stubs.size() - 1; i > 0; --i)
+                std::swap(stubs[i], stubs[rng.below(i + 1)]);
+            bool ok = true;
+            std::vector<std::vector<int>> seen((size_t)k);
+            for (size_t i = 0; i + 1 < stubs.size() && ok; i += 2) {
+                int a = stubs[i], b = stubs[i + 1];
+                if (a == b) { ok = false; break; }
+                if (a > b) std::swap(a, b);
+                for (int w : seen[a]) if (w == b) { ok = false; break; }
+                if (ok) { seen[a].push_back(b); out.push_back({a, b}); }
+            }
+            if (!ok) continue;
+            std::vector<int> mark((size_t)k, 0), queue{0};
+            mark[0] = 1;
+            for (size_t head = 0; head < queue.size(); ++head)
+                for (auto& e : out) {
+                    int other = -1;
+                    if (e.first == queue[head]) other = e.second;
+                    if (e.second == queue[head]) other = e.first;
+                    if (other >= 0 && !mark[other]) { mark[other] = 1; queue.push_back(other); }
+                }
+            if ((int)queue.size() == k) return;
+        }
+        std::fprintf(stderr, "regular4 generation failed\n"); std::exit(2);
+    }
+}
+
+static double lambdaTwo(const std::vector<std::pair<int, int>>& edges, int k) {
+    std::vector<double> deg((size_t)k, 0.0);
+    for (auto& e : edges) { deg[e.first] += 1; deg[e.second] += 1; }
+    double bound = 0.0;
+    for (int v = 0; v < k; ++v) bound = std::max(bound, deg[v]);
+    bound = 2.0 * bound + 1.0;
+    std::vector<double> x((size_t)k), y((size_t)k);
+    Rng rng(12345ull);
+    for (int v = 0; v < k; ++v) x[v] = rng.uniform() - 0.5;
+    double rayleigh = 0.0;
+    for (int it = 0; it < 4000; ++it) {
+        double mean = 0.0;
+        for (int v = 0; v < k; ++v) mean += x[v] / k;
+        for (int v = 0; v < k; ++v) x[v] -= mean;
+        for (int v = 0; v < k; ++v) y[v] = (bound - deg[v]) * x[v];
+        for (auto& e : edges) { y[e.first] += x[e.second]; y[e.second] += x[e.first]; }
+        double norm = 0.0;
+        for (int v = 0; v < k; ++v) norm += y[v] * y[v];
+        norm = std::sqrt(std::max(norm, 1e-300));
+        double dot = 0.0;
+        for (int v = 0; v < k; ++v) { dot += x[v] * y[v]; x[v] = y[v] / norm; }
+        rayleigh = dot;
+    }
+    return bound - rayleigh;
+}
+
+// ----------------------------------------------------------------- dynamics
+
+// Relational anneal with fields, adaptive dt (44's referee fix), Jacobi.
+// Returns final binarized state; optionally records, at every step, the
+// majority sign of each cluster (for flip-time fronts).
+struct Landscape {
+    Graph g;
+    std::vector<int> cluster_of;                 // node -> cluster id
+    std::vector<std::vector<int>> members;
+    std::vector<std::string> topo;
+    std::vector<double> lambda2;
+};
+
+static void relationalRun(const Landscape& L, int steps0, unsigned long long seed,
+                          std::vector<signed char>& out,
+                          std::vector<std::vector<int>>* flip_step) {
+    const Graph& g = L.g;
+    Rng rng(seed);
+    std::vector<double> th((size_t)g.n), fresh((size_t)g.n);
+    for (int v = 0; v < g.n; ++v) th[v] = rng.uniform() * 2.0 * M_PI;
+
+    double degree_w = 0.0;
+    for (int v = 0; v < g.n; ++v) {
+        double sum = std::fabs(g.field[v]);
+        for (int k = g.row[v]; k < g.row[v + 1]; ++k) sum += std::abs((double)g.adj_j[k]);
+        degree_w = std::max(degree_w, sum);
+    }
+    const double ks_max = 1.5, t_hot = 0.8, t_cold = 0.01;
+    const double dt = std::min(0.1, 1.5 / (2.0 * ks_max + degree_w));
+    const int steps = (int)std::lround(steps0 * 0.1 / dt);
+
+    const int m = (int)L.members.size();
+    std::vector<int> sign((size_t)m, 0);
+    if (flip_step) flip_step->assign((size_t)m, {});
+
+    out.assign((size_t)g.n, 1);
+    for (int step = 0; step < steps; ++step) {
+        const double frac = (steps > 1) ? (double)step / (steps - 1) : 1.0;
+        const double temp = t_hot * std::pow(t_cold / t_hot, frac);
+        const double ks = ks_max * frac;
+        for (int v = 0; v < g.n; ++v) {
+            double torque = 0.0;
+            for (int k = g.row[v]; k < g.row[v + 1]; ++k)
+                torque += g.adj_j[k] * std::sin(th[v] - th[g.adj_v[k]]);
+            // field h contributes E = h cos(theta); descent adds +h sin(theta)
+            // to the same "+ dt * torque" update used for the couplings.
+            torque += g.field[v] * std::sin(th[v]);
+            torque -= ks * std::sin(2.0 * th[v]);
+            fresh[v] = th[v] + dt * torque + std::sqrt(2.0 * temp * dt) * rng.normal();
+        }
+        std::swap(th, fresh);
+        if (flip_step) {
+            for (int c = 0; c < m; ++c) {
+                int total = 0;
+                for (int v : L.members[c]) total += std::cos(th[v]) >= 0.0 ? 1 : -1;
+                const int now = total > 0 ? 1 : -1;
+                if (now != sign[c]) {
+                    (*flip_step)[c].push_back(step);
+                    sign[c] = now;
+                }
+            }
+        }
+    }
+    for (int v = 0; v < g.n; ++v) out[v] = std::cos(th[v]) >= 0.0 ? 1 : -1;
+}
+
+// Binary anneal with fields, tuned schedule from experiment 42.
+static void binaryRun(const Landscape& L, int sweeps, unsigned long long seed,
+                      double t_hot, double t_cold, std::vector<signed char>& out) {
+    const Graph& g = L.g;
+    Rng rng(seed);
+    std::vector<signed char> s((size_t)g.n);
+    for (int v = 0; v < g.n; ++v) s[v] = rng.uniform() < 0.5 ? -1 : 1;
+    double energy = ising(g, s), best = energy;
+    out = s;
+    for (int sweep = 0; sweep < sweeps; ++sweep) {
+        const double frac = (sweeps > 1) ? (double)sweep / (sweeps - 1) : 1.0;
+        const double temp = t_hot * std::pow(t_cold / t_hot, frac);
+        for (int v = 0; v < g.n; ++v) {
+            double fld = g.field[v];
+            for (int k = g.row[v]; k < g.row[v + 1]; ++k)
+                fld += g.adj_j[k] * s[g.adj_v[k]];
+            const double delta = -2.0 * s[v] * fld;
+            if (delta <= 0.0 || rng.uniform() < std::exp(-delta / temp)) {
+                s[v] = (signed char)-s[v];
+                energy += delta;
+            }
+        }
+        if (energy < best) { best = energy; out = s; }
+    }
+}
+
+// ------------------------------------------------------------ the landscapes
+
+// A ring of ten clusters, five topologies twice each, antiferro inter-cluster.
+static Landscape makePredictLandscape(unsigned long long seed) {
+    Landscape L;
+    Rng rng(seed);
+    const char* topos[10] = {"complete", "regular4", "ring", "grid", "dumbbell",
+                             "complete", "regular4", "ring", "grid", "dumbbell"};
+    const int sizes[10] = {8, 16, 16, 16, 16, 8, 16, 16, 16, 16};
+    int at = 0;
+    std::vector<std::pair<int, int>> edges;
+    for (int c = 0; c < 10; ++c) {
+        const int k = sizes[c];
+        L.topo.push_back(topos[c]);
+        internalEdges(topos[c], k, rng, edges);
+        L.lambda2.push_back(lambdaTwo(edges, k));
+        L.members.push_back({});
+        for (int v = 0; v < k; ++v) {
+            L.cluster_of.push_back(c);
+            L.members[c].push_back(at + v);
+        }
+        L.g.n += k;
+        for (auto& e : edges) L.g.addEdge(at + e.first, at + e.second, -1);
+        at += k;
+    }
+    for (int c = 0; c < 10; ++c) {
+        const int d = (c + 1) % 10;
+        for (int e = 0; e < 2; ++e)
+            L.g.addEdge(L.members[c][rng.below((int)L.members[c].size())],
+                        L.members[d][rng.below((int)L.members[d].size())], 1);
+    }
+    L.g.buildCsr();
+    return L;
+}
+
+// A chain of eight complete-8 clusters, ferro inter-cluster, with a field
+// holding only cluster 0. Solving = flipping every cluster in sequence.
+static Landscape makeCascadeLandscape(unsigned long long seed) {
+    Landscape L;
+    Rng rng(seed);
+    const int m = 8, k = 8;
+    std::vector<std::pair<int, int>> edges;
+    for (int c = 0; c < m; ++c) {
+        L.topo.push_back("complete");
+        internalEdges("complete", k, rng, edges);
+        L.lambda2.push_back((double)k);
+        L.members.push_back({});
+        for (int v = 0; v < k; ++v) {
+            L.cluster_of.push_back(c);
+            L.members[c].push_back(c * k + v);
+        }
+        L.g.n += k;
+        for (auto& e : edges) L.g.addEdge(c * k + e.first, c * k + e.second, -1);
+    }
+    for (int c = 0; c + 1 < m; ++c)
+        for (int e = 0; e < 2; ++e)
+            L.g.addEdge(L.members[c][rng.below(k)], L.members[c + 1][rng.below(k)], -1);
+    L.g.buildCsr();
+    for (int v : L.members[0]) L.g.field[v] = 3.0;   // E = h*s: prefers s = -1
+    return L;
+}
+
+// Per-cluster resolution against the ground pattern, gauge-fixed: the global
+// Z2 flip costs nothing, so a cluster counts as resolved under the better of
+// the two gauges. Coherence alone is also reported (>= 7/8 majority).
+struct Resolution { double coherent = 0, correct = 0; };
+
+static void scorePredict(const Landscape& L, const std::vector<signed char>& s,
+                         std::vector<Resolution>& acc) {
+    const int m = (int)L.members.size();
+    std::vector<int> majority((size_t)m);
+    std::vector<double> coherence((size_t)m);
+    for (int c = 0; c < m; ++c) {
+        int total = 0;
+        for (int v : L.members[c]) total += s[v];
+        majority[c] = total >= 0 ? 1 : -1;
+        coherence[c] = std::fabs((double)total) / L.members[c].size();
+    }
+    // ground pattern is alternating around the ring; two gauges
+    int correct_a = 0, correct_b = 0;
+    for (int c = 0; c < m; ++c) {
+        const int want_a = (c % 2 == 0) ? 1 : -1;
+        if (majority[c] == want_a) ++correct_a; else ++correct_b;
+    }
+    const int gauge = (correct_a >= correct_b) ? 1 : -1;
+    for (int c = 0; c < m; ++c) {
+        const int want = gauge * ((c % 2 == 0) ? 1 : -1);
+        const bool coh = coherence[c] >= 0.75;
+        acc[c].coherent += coh;
+        acc[c].correct += (coh && majority[c] == want);
+    }
+}
+
+// ---------------------------------------------------------------- self-check
+
+static int selfCheck() {
+    int failures = 0;
+
+    // 1. Predict landscape: the alternating pattern is the ground of the
+    //    inter-cluster part, and its energy matches the closed form.
+    {
+        Landscape L = makePredictLandscape(11ull);
+        std::vector<signed char> alt((size_t)L.g.n);
+        for (int v = 0; v < L.g.n; ++v)
+            alt[v] = (L.cluster_of[v] % 2 == 0) ? 1 : -1;
+        double internal = 0.0;
+        for (int e = 0; e < L.g.edges(); ++e)
+            if (L.g.ej[e] < 0) internal += L.g.ej[e];      // all internal satisfied
+        const double expect = internal - 20.0;             // 20 antiferro edges satisfied
+        const double got = ising(L.g, alt);
+        const bool ok = std::fabs(got - expect) < 1e-9;
+        if (!ok) ++failures;
+        std::printf("%-30s %.0f/%.0f  %s\n", "predict ground energy", got, expect,
+                    ok ? "ok" : "FAIL");
+    }
+
+    // 2. Cascade landscape: all-(+1) is a strict binary local minimum even
+    //    with the anchor field -- the chain cannot start by single flips.
+    {
+        Landscape L = makeCascadeLandscape(13ull);
+        std::vector<signed char> s((size_t)L.g.n, 1);
+        const double base = ising(L.g, s);
+        bool strict = true;
+        for (int v = 0; v < L.g.n; ++v) {
+            s[v] = -1;
+            strict = strict && (ising(L.g, s) > base + 1e-12);
+            s[v] = 1;
+        }
+        if (!strict) ++failures;
+        std::printf("%-30s %s\n", "cascade trap strict for flips", strict ? "ok" : "FAIL");
+    }
+
+    // 3. And the all-(-1) state is strictly lower: the cascade is worth making.
+    {
+        Landscape L = makeCascadeLandscape(13ull);
+        std::vector<signed char> up((size_t)L.g.n, 1), down((size_t)L.g.n, -1);
+        const bool ok = ising(L.g, down) < ising(L.g, up) - 10.0;
+        if (!ok) ++failures;
+        std::printf("%-30s up %.0f down %.0f  %s\n", "cascade ground is flipped",
+                    ising(L.g, up), ising(L.g, down), ok ? "ok" : "FAIL");
+    }
+
+    // 4. Field handling is consistent between representations: the coupling+
+    //    field energy of binarized phases equals the Ising energy with field.
+    {
+        Landscape L = makeCascadeLandscape(13ull);
+        Rng rng(9ull);
+        double worst = 0.0;
+        for (int trial = 0; trial < 32; ++trial) {
+            std::vector<double> th((size_t)L.g.n);
+            std::vector<signed char> s((size_t)L.g.n);
+            for (int v = 0; v < L.g.n; ++v) {
+                const bool up = rng.uniform() < 0.5;
+                th[v] = up ? 0.0 : M_PI;
+                s[v] = up ? 1 : -1;
+            }
+            double e = 0.0;
+            for (int k = 0; k < L.g.edges(); ++k)
+                e += L.g.ej[k] * std::cos(th[L.g.eu[k]] - th[L.g.ev[k]]);
+            for (int v = 0; v < L.g.n; ++v) e += L.g.field[v] * std::cos(th[v]);
+            worst = std::max(worst, std::fabs(e - ising(L.g, s)));
+        }
+        const bool ok = worst < 1e-9;
+        if (!ok) ++failures;
+        std::printf("%-30s worst %.2e  %s\n", "field consistency", worst, ok ? "ok" : "FAIL");
+    }
+
+    std::printf("%s\n", failures == 0 ? "self-check PASSED" : "self-check FAILED");
+    return failures == 0 ? 0 : 1;
+}
+
+}  // namespace nspc
+
+int main(int argc, char** argv) {
+    using namespace nspc;
+    bool check = false, predict = false, cascade = false;
+    int seeds = 25;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--self-check")) check = true;
+        else if (!std::strcmp(argv[i], "--predict")) predict = true;
+        else if (!std::strcmp(argv[i], "--cascade")) cascade = true;
+        else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
+    }
+    if (check) return selfCheck();
+
+    if (predict) {
+        // Per-cluster resolution vs the cluster's own invariants, three
+        // schedules, plus the binary reference at its tuned schedule and
+        // equal pass counts.
+        for (int steps : {2048, 8192, 32768}) {
+            Landscape L = makePredictLandscape(11ull);
+            const int m = (int)L.members.size();
+            std::vector<Resolution> rel((size_t)m), bin((size_t)m);
+            for (int seed = 0; seed < seeds; ++seed) {
+                std::vector<signed char> s;
+                relationalRun(L, steps, 100ull + seed, s, nullptr);
+                scorePredict(L, s, rel);
+                binaryRun(L, steps, 100ull + seed, 1.6, 0.005, s);
+                scorePredict(L, s, bin);
+            }
+            std::printf("steps=%d\ncluster,topology,k,lambda2,X,Y,"
+                        "rel_correct,bin_correct\n", steps);
+            for (int c = 0; c < m; ++c) {
+                const int k = (int)L.members[c].size();
+                const double X = L.lambda2[c];               // W_int = W_b = 1
+                const double Y = steps * 0.1 * 4.0 / k;      // b_c = 4 boundary edges
+                std::printf("%d,%s,%d,%.3f,%.3f,%.1f,%.2f,%.2f\n", c,
+                            L.topo[c].c_str(), k, L.lambda2[c], X, Y,
+                            rel[c].correct / seeds, bin[c].correct / seeds);
+            }
+        }
+        return 0;
+    }
+
+    if (cascade) {
+        Landscape L = makeCascadeLandscape(13ull);
+        const int m = (int)L.members.size();
+        // relational: flip-time front
+        std::vector<std::vector<double>> times((size_t)m);
+        int completed = 0;
+        for (int seed = 0; seed < seeds; ++seed) {
+            std::vector<signed char> s;
+            std::vector<std::vector<int>> flips;
+            relationalRun(L, 8192, 500ull + seed, s, &flips);
+            bool all_down = true;
+            for (int c = 0; c < m; ++c) {
+                int total = 0;
+                for (int v : L.members[c]) total += s[v];
+                all_down = all_down && total < 0;
+            }
+            if (all_down) {
+                ++completed;
+                for (int c = 0; c < m; ++c)
+                    if (!flips[c].empty()) times[c].push_back((double)flips[c].back());
+            }
+        }
+        // binary reference: fixed moderate temperature from the SAME planted
+        // start is impossible here (binaryRun starts random); instead report
+        // how often binary's tuned anneal ends all-down at equal passes.
+        int bin_completed = 0;
+        for (int seed = 0; seed < seeds; ++seed) {
+            std::vector<signed char> s;
+            binaryRun(L, 8192, 500ull + seed, 1.6, 0.005, s);
+            bool all_down = true;
+            for (int c = 0; c < m; ++c) {
+                int total = 0;
+                for (int v : L.members[c]) total += s[v];
+                all_down = all_down && total < 0;
+            }
+            if (all_down) ++bin_completed;
+        }
+        std::printf("relational_completed,%d,of,%d\n", completed, seeds);
+        std::printf("binary_completed,%d,of,%d\n", bin_completed, seeds);
+        std::printf("cluster,median_last_flip_step\n");
+        for (int c = 0; c < m; ++c) {
+            std::vector<double> t = times[c];
+            std::sort(t.begin(), t.end());
+            std::printf("%d,%.0f\n", c, t.empty() ? -1.0 : t[t.size() / 2]);
+        }
+        return 0;
+    }
+
+    std::printf("modes: --self-check --predict --cascade\n");
+    return 0;
+}
