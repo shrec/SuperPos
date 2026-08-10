@@ -10,7 +10,7 @@ cascade-only scope of nearly every law in `MATHEMATICS.md`, or the fact that
 the hardware leg loses on time. That gap was found by audit, not by use,
 which is the usual way a limitations file rots.
 
-## 1. The hardware is exact and slower than one CPU core
+## 1. The hardware is exact and, as of exp 66, faster than one CPU core
 
 The strongest hardware claim is an agreement-of-instruments claim, not a
 performance claim: RTL == C++ == silicon, byte for byte, including *which*
@@ -24,7 +24,11 @@ on the same part, which closed the gap from 72.4× to 3.23×, and it is still
 a loss.
 
 The claim that once stood here - that an EP4CE6 cannot beat one core under any
-architecture - was **retracted by exp 65**. It rested on the edge fetch being
+architecture - was retracted by exp 65 and **disproved by exp 66**, which
+measured `A_hw = 1.049` on the board: 148.17 ms against the core's 155.47 ms.
+The remaining honest caveat is that parity is exceeded by 5%, which is inside
+the range a different host could move, and that it holds for one instance on
+one board. The original error: It rested on the edge fetch being
 ten cycles, which assumed all ten slots are always read (threshold acceptance
 decides at 7.52 on average) and that the fetch is one slot per cycle (true only
 while the acceptance ROM occupied eleven memory blocks). The arithmetic now

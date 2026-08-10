@@ -66,6 +66,7 @@ module cs_fabric_fast (
     // gave back, and they are otherwise idle.
     (* ramstyle = "M9K" *)
     reg [`P*`WGRP*16-1:0] edge_mem [0:`K*(`SLOTS/`WGRP)-1];
+    (* ramstyle = "M9K, no_rw_check" *)
     reg [`P*32-1:0] lst      [0:`K-1];                             // M9K, lane states
 
     initial begin
@@ -217,7 +218,12 @@ module cs_fabric_fast (
     // The next class's edge address is issued in COM, a cycle earlier than the
     // lean fabric issued it, so the first row is already out of memory when
     // S_CLS runs and the accumulate lands one stage sooner.
-    wire run_done = (ec >= GRPC + 2);
+    // The drain was two cycles too long: the last accumulate lands at
+    // ec = SLOTS+1, so ec = SLOTS+2 and SLOTS+3 did nothing at all. Found by
+    // an adversarial audit of the FSM, not by the design failing -- dead
+    // cycles are invisible to a correctness bench, which is why they survived
+    // three boarded builds.
+    wire run_done = (ec >= GRPC + 1);
 
     always @(posedge clk) begin
         lst_we <= 1'b0;

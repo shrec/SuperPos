@@ -3273,3 +3273,64 @@ five-cycle overhead become worth pipelining away.
 difference is verified. The wide-fetch RTL is **specified but not built**, so
 no silicon number is claimed for it: the `A_hw ~ 1.26` row above is arithmetic,
 not a measurement, and is marked as such until a board run says otherwise.
+
+---
+
+## Experiment 66 - the fabric passes one desktop core
+
+    LRN 00000190 0000000e 00000040 000000710b10
+        runs=400  solves=14  vec=0x00000040  cycles=7,408,400
+
+    reference: runs,400,solves,14,vec32,00000040
+
+Same 400 restarts, the same 14 solves on the same runs, and 7,408,400 cycles
+against the lean fabric's 14,781,200 - **1.995x**, which is the 144 -> 72
+cycles per sweep measured in simulation, reproduced exactly on silicon.
+
+| | 400 x 256-sweep runs | A_hw |
+|---|---:|---:|
+| CPU, one i5-14400F core | 155.47 ms | - |
+| **FPGA, fast fabric at 50 MHz** | **148.17 ms** | **1.049** |
+
+**The EP4CE6E22C8N is now faster than one core of the desktop CPU it lost to
+by 3.23x six experiments ago.** `A_hw`: 0.310 -> 0.526 -> **1.049**.
+
+Fit: 5,129 logic elements (82%), 11,008 memory bits (4%), 16 of 30 multiplier
+elements, +2.883 ns setup slack at the hot corner.
+
+**Three changes, and two of them were found by auditing rather than by
+building.**
+
+1. **Two dead cycles in the drain.** `run_done` waited to `SLOTS + 3`; the last
+   accumulate lands at `SLOTS + 1`. Two cycles of every class step, in every
+   boarded build since exp 60, doing nothing. Free, bit-exact, and invisible to
+   a correctness bench - which is exactly why it survived three builds.
+2. **The lane-state file into M9K.** `lst` is 8 rows of 256 bits, shallow
+   enough that the fitter preferred registers; with
+   `ramstyle = "M9K, no_rw_check"` it moves into blocks that were idle at 3%
+   memory use. **110% -> 82%.** `no_rw_check` is load-bearing: the fabric reads
+   and writes the same row at the class boundary and provably discards the
+   read, and without the attribute the fitter spends hundreds of cells on a
+   bypass that is never used.
+3. **Two edge slots per cycle, one accumulator.** The dual accumulator existed
+   only because the old shared multiplier delivered the direction draw four
+   cycles late; per-lane LFSRs made it dead weight, and removing it paid for
+   the second slot.
+
+**The cascade, complete.** The LFSR freed the multipliers, which made the dual
+accumulator pointless; dropping it freed the arithmetic for a wider fetch;
+threshold acceptance freed eleven memory blocks, which is what the wide fetch's
+table and the relocated lane-state file are spending; and only once the fetch
+was short did two dead drain cycles matter enough to find. Not one of these was
+reachable from the design that started this campaign.
+
+**What did not work, recorded.** WGRP = 5 remains unfittable at 208% even with
+the lane states relocated: a wide fetch multiplies the neighbour-state muxes,
+not just the arithmetic, and forty 64-to-1 muxes do not fit. The route past
+parity - a shift-add contribution and hardwired neighbour taps - is identified
+and unbuilt.
+
+Scope: one instance, `P = 8`, chromatic schedule, 256-sweep trajectories, one
+board, one CPU core, `A_hw = 1.049` - parity by 5%, which is inside the range a
+different host or a recompiled reference could move. This is a threshold
+crossed, not a rout.

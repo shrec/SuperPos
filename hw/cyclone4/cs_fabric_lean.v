@@ -194,7 +194,12 @@ module cs_fabric_lean (
         end
     end
 
-    wire run_done = (ec >= `SLOTS + 3);
+    // The drain was two cycles too long: the last accumulate lands at
+    // ec = SLOTS+1, so ec = SLOTS+2 and SLOTS+3 did nothing at all. Found by
+    // an adversarial audit of the FSM, not by the design failing -- dead
+    // cycles are invisible to a correctness bench, which is why they survived
+    // three boarded builds.
+    wire run_done = (ec >= `SLOTS + 1);
 
     always @(posedge clk) begin
         lst_we <= 1'b0;
