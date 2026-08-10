@@ -2594,3 +2594,45 @@ with the third link, persistence, quantified by Z.
 a running cell measures about itself, which makes it the natural trigger for
 the always-on corrector of experiment 55. That is how it enters
 `docs/CELL_SPEC.md`.
+
+---
+
+## Experiment 57 — the primitive in RTL: bit-for-bit equivalence on silicon's terms
+
+Level-2, version A: the Collective-State cell of `docs/CELL_SPEC.md` written
+as Verilog for Cyclone IV (`hw/cyclone4/`), and asked one question — is the
+hardware the same computation as the C++ reference?
+
+    mid checkpoint (after 1024 sweeps): 0 mismatches of 64
+    final (after 8192 sweeps):          0 mismatches of 64
+    EQUIVALENCE PASSED: RTL == C++ reference, bit for bit
+
+64 nodes, 484 CSR entries, 8192 sweeps, ~525,000 stochastic decisions on one
+shared xorshift64* stream, every state matching at both checkpoints. The
+engine implements the frozen spec exactly: 3-bit state, 8-entry cosine table
+(no multiplier block needed at q = 8, cbits = 4), integer ΔE accumulator,
+midpoint-built 16-bit acceptance ROM, ±1 proposals.
+
+**The bug the equivalence test caught, and why it matters.** The first
+version registered the RNG advance, so back-to-back consumers each read
+their predecessor's draw. It did not crash, did not warn, and produced
+perfectly plausible dynamics — 43 of 64 nodes wrong at the midpoint. Only
+bit-for-bit comparison against the reference exposed it. This is the
+measurement standard's rule 7 in hardware: a check that cannot fail is not
+a check.
+
+**What this establishes.** The collective-transition mechanism is not an
+artifact of floating point, of a language, or of any software stack: it
+survives translation to registers, LUTs and a ROM. The `z_crit` port exists
+and is deliberately unused in version A — the threshold is empirical (Q-H),
+so it stays firmware-settable and the RTL will not change when a derived
+constant arrives.
+
+**Board status, honestly.** A CH340 USB-serial bridge is present on COM3 —
+a UART, not a JTAG programmer. No USB-Blaster and no Quartus installation
+were found, and the exact Cyclone IV part number is not yet known. Version A
+needs only a few hundred LEs and ~11 KB of M9K, so any Cyclone IV E will
+hold it; the part number decides version B's parallelism. Until the
+programmer and Quartus are in place, the simulation result stands as the
+evidence — and it is the one that matters at this stage, because it is about
+the computation rather than about any particular chip.

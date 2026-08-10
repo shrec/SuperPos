@@ -243,9 +243,12 @@ tn 16). Ledger: six operationalizations — four failures, one partial
 success (arrival, 0.857), one working variable with a calibrated rather
 than derived constant. The causal chain is measured end to end: front
 arrives → correct coherent drive appears → drive persists → rotation
-completes. **Open:** deriving the constant (what fraction of `π` the
-boundary must supply before internal relaxation carries the rest) rather
-than fitting it.
+completes. **Open:** deriving the constant rather than fitting it — and the
+right formulation is separatrix crossing, not full rotation. On the reduced
+rigid-cluster angle `φ` with `U_eff(φ,t) = U_lock(φ,K_s(t)) +
+U_boundary(φ,t)`, the question is the directed work needed to push `φ`
+past the unstable separator, after which internal relaxation completes the
+turn; this is why `Z ≈ 0.4` rather than `1` is the expected scale.
 
 ## 6. Sequential collective computation
 

@@ -146,7 +146,16 @@ float parity. The designer's numbers are cutwidth (binary difficulty), X and
 Y (design-time feasibility), and Z (the runtime self-diagnostic and the
 corrector's trigger).
 
-### 12. The early projection-code results (experiments 01–09)
+### 12. The primitive in RTL (exp 57, `hw/cyclone4/`)
+The frozen cell written as Verilog reproduces the C++ integer reference
+bit-for-bit: 0 mismatches of 64 nodes at both the 1024-sweep and 8192-sweep
+checkpoints, over ~525,000 stochastic decisions on a shared RNG stream. The
+mechanism is not a software artifact. A registered-RNG timing bug that
+produced plausible-but-wrong dynamics was caught only by the bit-for-bit
+comparison. Board bring-up is blocked on a JTAG programmer and Quartus, not
+on the design.
+
+### 13. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.

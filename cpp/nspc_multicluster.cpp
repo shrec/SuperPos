@@ -878,7 +878,7 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false, causal = false, rescue_mode = false, rollback_mode = false;
+    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false, causal = false, rescue_mode = false, rollback_mode = false, vectors = false;
     int seeds = 25;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -893,6 +893,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--causal")) causal = true;
         else if (!std::strcmp(argv[i], "--rescue")) rescue_mode = true;
         else if (!std::strcmp(argv[i], "--rollback")) rollback_mode = true;
+        else if (!std::strcmp(argv[i], "--vectors")) vectors = true;
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
     }
     if (check) return selfCheck();
@@ -1066,6 +1067,119 @@ int main(int argc, char** argv) {
 
 
 
+
+
+    if (vectors) {
+        // Golden vectors for the Cyclone IV version-A equivalence engine
+        // (hw/cyclone4). This block replicates clockRunInt at cbits = 4,
+        // q = 8 EXACTLY -- same RNG call order, same clamping, same strict
+        // threshold compare -- while dumping every memory the RTL loads and
+        // the states it must reproduce. If this block and clockRunInt ever
+        // disagree, the self-check philosophy applies: the vectors are wrong,
+        // not the hardware.
+        Landscape L = makeCascadeLandscape(13ull);
+        const Graph& g = L.g;
+        const int q = 8, cbits = 4, sweeps = 8192, TLEV = 32, mid = 1024;
+        const unsigned long long seed = 700ull;
+        const int C = (1 << (cbits - 1)) - 1;
+        std::vector<int> ctab((size_t)q);
+        for (int j = 0; j < q; ++j) ctab[j] = (int)std::lround(C * std::cos(2.0 * M_PI * j / q));
+
+        // CSR with field terms folded in as virtual neighbors of state 0
+        std::vector<int> row, entJ, entN, entF;
+        row.push_back(0);
+        int deg_max = 0, hmax = 0;
+        for (int v = 0; v < g.n; ++v) {
+            int deg = 0;
+            for (int k = g.row[v]; k < g.row[v + 1]; ++k) {
+                entJ.push_back(g.adj_j[k]); entN.push_back(g.adj_v[k]);
+                entF.push_back(0); ++deg;
+            }
+            const int h = (int)std::lround(g.field[v]);
+            if (h != 0) { entJ.push_back(h); entN.push_back(0); entF.push_back(1); }
+            row.push_back((int)entJ.size());
+            deg_max = std::max(deg_max, deg);
+            hmax = std::max(hmax, std::abs(h));
+        }
+        const int dmax = 2 * C * (deg_max + hmax);
+
+        std::vector<unsigned short> rom((size_t)TLEV * (dmax + 1));
+        for (int t = 0; t < TLEV; ++t) {
+            const double frac = ((double)t + 0.5) / TLEV;
+            const double temp = 1.6 * std::pow(0.005 / 1.6, frac);
+            for (int d = 0; d <= dmax; ++d)
+                rom[(size_t)t * (dmax + 1) + d] = (unsigned short)std::min(65535.0,
+                    std::max(0.0, std::exp(-((double)d / C) / temp) * 65536.0));
+        }
+
+        // --- the reference dynamics, instrumented ---
+        Rng rng(seed);
+        std::vector<int> c((size_t)g.n);
+        for (int v = 0; v < g.n; ++v) c[v] = rng.below(q);
+        std::vector<int> c_mid;
+        auto localE = [&](int v, int cv) {
+            int e = 0;
+            for (int k = row[v]; k < row[v + 1]; ++k) {
+                const int sj = entF[k] ? 0 : c[entN[k]];
+                int d = cv - sj; d %= q; if (d < 0) d += q;
+                e += entJ[k] * ctab[d];
+            }
+            return e;
+        };
+        for (int sweep = 0; sweep < sweeps; ++sweep) {
+            if (sweep == mid) c_mid = c;
+            const int t_idx = std::min(TLEV - 1, sweep * TLEV / sweeps);
+            const unsigned short* r = &rom[(size_t)t_idx * (dmax + 1)];
+            for (int v = 0; v < g.n; ++v) {
+                const int stepdir = (rng.uniform() < 0.5) ? 1 : q - 1;
+                const int prop = (c[v] + stepdir) % q;
+                const int delta = localE(v, prop) - localE(v, c[v]);
+                if (delta <= 0 ||
+                    (unsigned short)(rng.next() >> 48) < r[std::min(delta, dmax)])
+                    c[v] = prop;
+            }
+        }
+
+        // --- dumps ---
+        auto hexdump = [&](const char* name, auto&& writer) {
+            FILE* f = std::fopen(name, "w");
+            writer(f);
+            std::fclose(f);
+            std::printf("wrote %s\n", name);
+        };
+        hexdump("csr_row.hex", [&](FILE* f) {
+            for (int v = 0; v <= g.n; ++v) std::fprintf(f, "%04x\n", row[v]);
+        });
+        hexdump("csr_ent.hex", [&](FILE* f) {
+            for (size_t k = 0; k < entJ.size(); ++k) {
+                const unsigned j7 = (unsigned)(entJ[k] & 0x7f);
+                std::fprintf(f, "%04x\n",
+                             (entF[k] << 15) | (j7 << 8) | (entN[k] & 0xff));
+            }
+        });
+        hexdump("rom.hex", [&](FILE* f) {
+            for (auto w : rom) std::fprintf(f, "%04x\n", (unsigned)w);
+        });
+        hexdump("golden_mid.hex", [&](FILE* f) {
+            for (int v = 0; v < g.n; ++v) std::fprintf(f, "%x\n", c_mid[v]);
+        });
+        hexdump("golden_final.hex", [&](FILE* f) {
+            for (int v = 0; v < g.n; ++v) std::fprintf(f, "%x\n", c[v]);
+        });
+        hexdump("params.vh", [&](FILE* f) {
+            std::fprintf(f, "`define N %d\n", g.n);
+            std::fprintf(f, "`define ENTRIES %d\n", (int)entJ.size());
+            std::fprintf(f, "`define SWEEPS %d\n", sweeps);
+            std::fprintf(f, "`define MID_SWEEPS %d\n", mid);
+            std::fprintf(f, "`define TLEV %d\n", TLEV);
+            std::fprintf(f, "`define DMAX 16'd%d\n", dmax);
+            std::fprintf(f, "`define ROMWORDS %d\n", TLEV * (dmax + 1));
+            std::fprintf(f, "`define SEED 64'd%llu\n", (unsigned long long)seed);
+        });
+        std::printf("N=%d entries=%d dmax=%d romwords=%d\n",
+                    g.n, (int)entJ.size(), dmax, TLEV * (dmax + 1));
+        return 0;
+    }
 
     if (rollback_mode) {
         // Arm B of experiment 55: causal rollback. Timeline 1 fails and

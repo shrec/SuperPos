@@ -40,12 +40,25 @@ part of this queue and added new items. Current standing:
 - **Q-G. The prior-art residual** (PRIOR_ART.md risks 1–2):
   forward-citation enumeration of the two cutwidth papers and the Cummins
   thesis. Until done, novelty phrasing stays "not found".
+- **Q-J. Version B, the parallel fabric** (from exp 57): fused `(J, Δs)`
+  LUT to remove the multiply; two-phase or checkerboard update to remove the
+  write race; several node engines in parallel; the per-cluster causal
+  corrector in RTL. Measure node-updates/s, edges/s, collective
+  transitions/s, power, and cost per useful collective transition against
+  the CPU reference — plus the qualitative repeat of the barrier family on
+  real hardware.
+- **Q-K. Board bring-up** (from exp 57): Quartus Prime Lite with Cyclone IV
+  E support, a USB-Blaster driver, and the exact part number. The CH340 on
+  COM3 is a UART, not a programmer.
 - **Q-H. Derive Z's threshold** (from 56): Z separates flipped from stalled
   groups 0.401 vs 0.150 and predicts at 0.891 held out, but its constant is
-  fitted. Derive what fraction of π the boundary must deliver before the
-  cluster's own relaxation completes the turn — a Kramers-type calculation
-  on the rigid mode. Falsified if no closed form reproduces the fitted
-  threshold across k and W_b.
+  fitted. The right object is NOT full-rotation work but **separatrix-crossing
+  work**: on the reduced rigid-cluster angle φ with effective potential
+  U_eff(φ,t) = U_lock(φ, K_s(t)) + U_boundary(φ,t), find the directed work
+  needed to push φ past the unstable separator, after which internal
+  relaxation carries it into the target basin — which is why the measured
+  Z ≈ 0.4 is entirely reasonable. Falsified if no closed form reproduces the
+  fitted threshold across k and W_b.
 - **Q-I. Validate the frozen cell spec off its home family** (from
   `CELL_SPEC.md` scope): run the clock cell on the geometric,
   triangle-frustrated and irregular families at q = 8, and at other q. The
