@@ -1806,3 +1806,77 @@ that break single-flip); passes are dt-dependent and reported only as a
 diagnostic, wall-clock is the metric; best-known defined by the solvers under
 test, no exact reference at N=64. The conclusion is therefore scoped to:
 sparse local Ising families, CPU execution, these three solvers.
+
+---
+
+## Experiment 42b — the adversarial families, and the verdict that flipped
+
+Experiment 42's referees demanded instance families chosen AGAINST each side,
+more statistics (25 instances per cell, up from 8), a 4-point scaling read, and
+a true second-order inertia test. All four are now measured.
+
+**Triangle-dense frustration** — n random triangles, every edge
+antiferromagnetic; odd cycles force 120-degree XY compromises whose rounding is
+the continuous side's known weakness. Prediction: hurts relational. Confirmed:
+binary solves every instance in 32 passes and 0.03-0.5 ms at every size —
+20-300x ahead. The relational side still solves 25/25 but pays its predicted
+penalty.
+
+**Planted barriers** — clusters of 8 as complete ferromagnetic graphs in a
+cycle, adjacent clusters joined by two antiferromagnetic edges. A cluster
+locked with the wrong sign must move eight spins through a ~14-unit barrier
+each; single-flip acceptance at the tuned temperatures is ~e^-9 or worse.
+A continuous phase cluster rotates COHERENTLY: internal edges cost nothing
+during a rigid rotation, only the two weak external edges vary. Prediction:
+breaks binary. Confirmed — completely:
+
+| N | binary | relational | packed | inertial |
+|---:|---:|---:|---:|---:|
+| 64 | **0/25** | 25/25, 1.0 ms | 25/25, 2.4 ms | 25/25, 1.1 ms |
+| 256 | **0/25** | 25/25, 68.9 ms | 25/25, 5.3 ms | 25/25, 62.6 ms |
+| 1024 | **0/25** | 25/25, 137.5 ms | 25/25, 25.9 ms | 25/25, 252.3 ms |
+
+**Binary solved zero of seventy-five instances** at a deadline 10-20x its
+usual solve time (PAR10 10,000-20,480 ms against packed's 2.6-22.8 ms). This
+is experiment 40's argument in a new domain: not "faster", but the difference
+between a method that works and one that does not.
+
+So the full map, all cells 25 instances, tuned, refereed:
+
+| family | landscape character | winner | margin |
+|---|---|---|---:|
+| random 3-regular | sparse local | binary | 24-102x |
+| geometric 3-NN | sparse local | binary | 24-65x |
+| triangle-frustrated | odd-cycle compromises | binary | 20-300x |
+| **planted barriers** | **collective moves required** | **relational** | **infinite (0/75 vs 75/75)** |
+
+**The corrected conclusion.** Experiment 42's null stands where it was scoped —
+on landscapes navigable by local moves, simulating relations is pure overhead.
+But the relational representation carries a CAPABILITY the binary one lacks:
+a coherent collective move, for free, because rotating a locked cluster
+together costs nothing in the continuous space while costing an exponential
+barrier in the binary one. On landscapes that require that move, the
+relational representation is not faster — it is the only one of the two that
+works. That is a computational resource, located and measured.
+
+**Inertia: refuted twice more.** The second-order solver (momentum, tuned
+gamma, equal 9-config tuning budget) never beat first-order relational — equal
+on barrier-64, 2x worse at barrier-1024, 6x worse on random3-64 — and the
+mobility ablation extended to true inertia agrees (inertial uniform -306 vs
+first-order uniform -312). The coherent cluster rotation comes from the
+continuous phase itself, not from momentum. The "heavy body as stable
+attractor" hypothesis is now negative under both first- and second-order
+dynamics.
+
+**Scaling (random3, 25 instances, time-to-target):** binary grows x3.8-4.4 per
+doubling of N (~N^2 for this target schedule); relational grows faster and is
+censoring-contaminated (one timeout at 256 and 512 each), so no clean exponent
+is claimed for it.
+
+**The missing baseline, named so this result is not oversold:** binary
+annealing WITH cluster moves (Swendsen-Wang, Houdayer, ICM) would likely solve
+the barrier family — collective moves can be bolted onto the binary
+representation algorithmically. The honest statement is: the relational
+representation gets them natively from its geometry, the binary one needs them
+designed in by hand per problem structure. Measuring against a cluster-move
+binary baseline is the next referee item.

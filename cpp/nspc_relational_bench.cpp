@@ -162,6 +162,58 @@ static Graph geometric3nn(int n, Rng& rng) {
     return g;
 }
 
+
+// Triangle-dense frustration: n random triangles, every edge antiferromagnetic.
+// An odd cycle of antiferro edges cannot be satisfied; XY dynamics settle at
+// 120-degree compromises whose sign-rounding is the known weakness of
+// continuous-phase methods. This family is chosen AGAINST the relational side.
+static Graph triangleDense(int n, Rng& rng) {
+    Graph g; g.n = n;
+    std::vector<std::vector<int>> seen((size_t)n);
+    auto addEdge = [&](int a, int b) {
+        if (a == b) return;
+        if (a > b) std::swap(a, b);
+        for (int w : seen[a]) if (w == b) return;
+        seen[a].push_back(b);
+        g.eu.push_back(a); g.ev.push_back(b); g.ej.push_back(1);
+    };
+    for (int t = 0; t < n; ++t) {
+        const int a = rng.below(n), b = rng.below(n), c = rng.below(n);
+        addEdge(a, b); addEdge(b, c); addEdge(a, c);
+    }
+    g.buildCsr();
+    return g;
+}
+
+// Planted barriers: clusters of 8 as complete ferromagnetic graphs, arranged
+// in a cycle, adjacent clusters joined by two antiferromagnetic edges. A
+// cluster locked with the wrong sign must flip eight spins through a barrier
+// of about 14 per spin -- the known weakness of single-flip. A continuous
+// phase cluster can rotate COHERENTLY: internal edges cost nothing during a
+// rigid rotation, only the two weak external edges vary. This family is
+// chosen AGAINST the binary side, and its ground energy is analytic:
+// -(28 + 2) per cluster with an even cluster count.
+static Graph barrierClusters(int n, Rng& rng) {
+    Graph g; g.n = n;
+    const int csize = 8, clusters = n / csize;
+    for (int c = 0; c < clusters; ++c)
+        for (int a = 0; a < csize; ++a)
+            for (int b = a + 1; b < csize; ++b) {
+                g.eu.push_back(c * csize + a); g.ev.push_back(c * csize + b);
+                g.ej.push_back(-1);
+            }
+    for (int c = 0; c < clusters; ++c) {
+        const int d = (c + 1) % clusters;
+        for (int k = 0; k < 2; ++k) {
+            g.eu.push_back(c * csize + rng.below(csize));
+            g.ev.push_back(d * csize + rng.below(csize));
+            g.ej.push_back(1);
+        }
+    }
+    g.buildCsr();
+    return g;
+}
+
 static double ising(const Graph& g, const std::vector<signed char>& s) {
     double h = 0.0;
     for (int e = 0; e < g.edges(); ++e) h += g.ej[e] * (double)s[g.eu[e]] * s[g.ev[e]];
@@ -235,6 +287,42 @@ static Outcome oscillator(const Graph& g, int steps, const std::vector<double>& 
                      + std::sqrt(2.0 * temp * dt * mob) * rng.normal();
         }
         std::swap(th, fresh);
+        for (int v = 0; v < g.n; ++v) s[v] = std::cos(th[v]) >= 0.0 ? 1 : -1;
+        const double energy = ising(g, s);
+        if (energy < best.energy) { best.energy = energy; best.s = s; }
+    }
+    return best;
+}
+
+
+// INERTIAL: the second-order variant the mobility ablation could not test.
+// m th'' + gamma th' = torque + noise, semi-implicit Euler, Jacobi torques.
+// Momentum is what lets a coherent cluster carry through a barrier; this is
+// the honest form of the "mass as inertia" hypothesis.
+static Outcome oscillatorInertial(const Graph& g, int steps, const std::vector<double>& mass,
+                                  double gamma, unsigned long long seed,
+                                  Sched sc = Sched{}) {
+    Rng rng(seed);
+    std::vector<double> th((size_t)g.n), om((size_t)g.n, 0.0), torque((size_t)g.n);
+    for (int v = 0; v < g.n; ++v) th[v] = rng.uniform() * 2.0 * M_PI;
+    std::vector<signed char> s((size_t)g.n);
+    Outcome best{s, 1e300};
+    const double dt = 0.1, t_hot = sc.t_hot, t_cold = sc.t_cold, ks_max = sc.ks_max;
+    for (int step = 0; step < steps; ++step) {
+        const double frac = (steps > 1) ? (double)step / (steps - 1) : 1.0;
+        const double temp = t_hot * std::pow(t_cold / t_hot, frac);
+        const double ks = ks_max * frac;
+        for (int v = 0; v < g.n; ++v) {
+            double t = 0.0;
+            for (int k = g.row[v]; k < g.row[v + 1]; ++k)
+                t += g.adj_j[k] * std::sin(th[v] - th[g.adj_v[k]]);
+            torque[v] = t - ks * std::sin(2.0 * th[v]);
+        }
+        for (int v = 0; v < g.n; ++v) {
+            om[v] += dt * (torque[v] - gamma * om[v]) / mass[v]
+                   + std::sqrt(2.0 * gamma * temp * dt) / mass[v] * rng.normal();
+            th[v] += dt * om[v];
+        }
         for (int v = 0; v < g.n; ++v) s[v] = std::cos(th[v]) >= 0.0 ? 1 : -1;
         const double energy = ising(g, s);
         if (energy < best.energy) { best.energy = energy; best.s = s; }
@@ -344,6 +432,9 @@ static int selfCheck() {
         ok = ok && std::fabs(a.energy - ising(g, a.s)) < 1e-9;
         ok = ok && std::fabs(b.energy - ising(g, b.s)) < 1e-9;
         ok = ok && std::fabs(c.energy - ising(g, c.s)) < 1e-9;
+        std::vector<double> um((size_t)g.n, 1.0);
+        Outcome d = oscillatorInertial(g, 200, um, 1.0, 7ull);
+        ok = ok && std::fabs(d.energy - ising(g, d.s)) < 1e-9;
         if (!ok) ++failures;
         std::printf("%-30s %.1f %.1f %.1f  %s\n", "energy recomputation",
                     a.energy, b.energy, c.energy, ok ? "ok" : "FAIL");
@@ -414,6 +505,21 @@ static int selfCheck() {
                     f.energy, p.energy, ok ? "ok" : "FAIL");
     }
 
+    // 6. The barrier family's planted assignment reaches its analytic energy,
+    //    -(28+2) per cluster: the generator builds what it claims to build.
+    {
+        Rng r3(77ull);
+        Graph b = barrierClusters(64, r3);
+        std::vector<signed char> planted((size_t)b.n);
+        for (int v = 0; v < b.n; ++v) planted[v] = ((v / 8) % 2 == 0) ? 1 : -1;
+        const double e = ising(b, planted);
+        const double expect = -30.0 * (64 / 8);
+        const bool ok = std::fabs(e - expect) < 1e-9;
+        if (!ok) ++failures;
+        std::printf("%-30s planted %.0f expected %.0f  %s\n", "barrier planted energy",
+                    e, expect, ok ? "ok" : "FAIL");
+    }
+
     std::printf("%s\n", failures == 0 ? "self-check PASSED" : "self-check FAILED");
     return failures == 0 ? 0 : 1;
 }
@@ -423,7 +529,7 @@ static int selfCheck() {
 int main(int argc, char** argv) {
     using namespace nspc;
     std::string family = "random3";
-    int n = 256, instances = 8;
+    int n = 256, instances = 25;
     double gap = 0.01, deadline = 1000.0;
     bool check = false, narrow = false, mass_mode = false, header = false;
 
@@ -442,7 +548,10 @@ int main(int argc, char** argv) {
 
     auto make = [&](unsigned long long seed) {
         Rng r(seed);
-        return family == "geometric" ? geometric3nn(n, r) : random3Regular(n, r);
+        if (family == "geometric") return geometric3nn(n, r);
+        if (family == "triangle") return triangleDense(n, r);
+        if (family == "barrier") return barrierClusters(n, r);
+        return random3Regular(n, r);
     };
 
     if (narrow) {
@@ -478,6 +587,10 @@ int main(int argc, char** argv) {
         std::printf("uniform,%.1f\n", oscillator(g, 2048, uniform, 5ull).energy);
         std::printf("degree,%.1f\n", oscillator(g, 2048, by_degree, 5ull).energy);
         std::printf("ladder,%.1f\n", oscillator(g, 2048, ladder, 5ull).energy);
+        std::printf("inertial_uniform,%.1f\n",
+                    oscillatorInertial(g, 2048, uniform, 1.0, 5ull).energy);
+        std::printf("inertial_ladder,%.1f\n",
+                    oscillatorInertial(g, 2048, ladder, 1.0, 5ull).energy);
         return 0;
     }
 
@@ -486,7 +599,8 @@ int main(int argc, char** argv) {
     // the scored runs. The binary grid varies its temperature endpoints; the
     // oscillator grid varies its temperature and SHIL strength. Both spend
     // exactly 9 x 2 evaluations.
-    Sched sc_bin, sc_osc;
+    Sched sc_bin, sc_osc, sc_inr;
+    double gamma_inr = 1.0;
     {
         Graph t1 = make(555ull), t2 = make(556ull);
         std::vector<double> m1((size_t)t1.n, 1.0), m2((size_t)t2.n, 1.0);
@@ -505,8 +619,18 @@ int main(int argc, char** argv) {
                                + oscillator(t2, 2048, m2, 5ull, sc).energy;
                 if (e < best_osc) { best_osc = e; sc_osc = sc; }
             }
-        std::fprintf(stderr, "tuned: binary T %.2f->%.3f  oscillator T %.2f->%.3f Ks %.1f\n",
-                     sc_bin.t_hot, sc_bin.t_cold, sc_osc.t_hot, sc_osc.t_cold, sc_osc.ks_max);
+        double best_inr = 1e300;
+        for (double th : {0.4, 0.8, 1.6})
+            for (double gm : {0.5, 1.0, 2.0}) {
+                Sched sc{th, 0.01, 2.5};
+                const double e = oscillatorInertial(t1, 2048, m1, gm, 5ull, sc).energy
+                               + oscillatorInertial(t2, 2048, m2, gm, 5ull, sc).energy;
+                if (e < best_inr) { best_inr = e; sc_inr = sc; gamma_inr = gm; }
+            }
+        std::fprintf(stderr, "tuned: binary T %.2f->%.3f  oscillator T %.2f->%.3f Ks %.1f  "
+                     "inertial T %.2f gamma %.1f\n",
+                     sc_bin.t_hot, sc_bin.t_cold, sc_osc.t_hot, sc_osc.t_cold, sc_osc.ks_max,
+                     sc_inr.t_hot, gamma_inr);
     }
     deadline = std::max(deadline, 2.0 * n);   // referee fix: deadline scales with N
 
@@ -518,21 +642,25 @@ int main(int argc, char** argv) {
     const double t_bin = timeMs([&] { binaryAnneal(cal, 32, 1ull, sc_bin); });
     const double t_osc = timeMs([&] { oscillator(cal, 32, cal_mass, 1ull, sc_osc); });
     const double t_pak = timeMs([&] { oscillatorPacked(cal, 32, 1ull, sc_osc); });
+    const double t_inr = timeMs([&] { oscillatorInertial(cal, 32, cal_mass, gamma_inr, 1ull, sc_inr); });
     const int base_bin = 32;
     const int base_osc = std::max(8, (int)std::lround(32.0 * t_bin / std::max(t_osc, 1e-6)));
     const int base_pak = std::max(8, (int)std::lround(32.0 * t_bin / std::max(t_pak, 1e-6)));
-    std::fprintf(stderr, "calibration n=%d: 32 sweeps %.3f ms, 32 osc steps %.3f ms, "
-                 "32 packed steps %.3f ms -> bases %d/%d/%d\n",
-                 n, t_bin, t_osc, t_pak, base_bin, base_osc, base_pak);
+    const int base_inr = std::max(8, (int)std::lround(32.0 * t_bin / std::max(t_inr, 1e-6)));
+    std::fprintf(stderr, "calibration n=%d: 32 sweeps %.3f ms, osc %.3f, packed %.3f, "
+                 "inertial %.3f -> bases %d/%d/%d/%d\n",
+                 n, t_bin, t_osc, t_pak, t_inr, base_bin, base_osc, base_pak, base_inr);
 
     struct Acc { std::vector<double> ms; std::vector<double> passes;
                  int solved = 0; double par10 = 0.0; };
-    Acc acc[3];
-    const char* names[3] = {"binary", "relational", "packed"};
+    Acc acc[4];
+    const char* names[4] = {"binary", "relational", "packed", "inertial"};
     // Per-node solver-private state, double buffers counted twice where they
     // exist (referee fix): spins 1B single-buffered; float phases 8B x 2;
     // packed phases 2B x 2. The shared 8KB sine table is amortized.
-    const size_t state_bytes[3] = {1, 16, 4};
+    // inertial: theta double-buffer would be 16 but it uses a torque scratch
+    // plus omega, all doubles: 8 (th) + 8 (om) + 8 (torque) = 24.
+    const size_t state_bytes[4] = {1, 16, 4, 24};
 
     for (int k = 0; k < instances; ++k) {
         Graph g = make(81081ull + k);
@@ -542,20 +670,25 @@ int main(int argc, char** argv) {
         best_known = std::min(best_known, binaryAnneal(g, base_bin * 64, 1ull, sc_bin).energy);
         best_known = std::min(best_known, oscillator(g, base_osc * 64, unit_mass, 1ull, sc_osc).energy);
         best_known = std::min(best_known, oscillatorPacked(g, base_pak * 64, 1ull, sc_osc).energy);
+        best_known = std::min(best_known, oscillatorInertial(g, base_inr * 64, unit_mass,
+                                                             gamma_inr, 1ull, sc_inr).energy);
         // Target floor of one energy quantum (2 for +-1 couplings): below it,
         // a 1% band is narrower than the spectrum spacing and 'within 1%'
         // silently means 'exactly optimal' at small N (referee fix).
         const double target = best_known + std::max(gap * std::fabs(best_known), 2.0);
 
-        SolveReport r[3] = {
+        SolveReport r[4] = {
             solveByDoubling([&](int b) { return binaryAnneal(g, b, 1ull, sc_bin); },
                             target, base_bin, deadline),
             solveByDoubling([&](int b) { return oscillator(g, b, unit_mass, 1ull, sc_osc); },
                             target, base_osc, deadline),
             solveByDoubling([&](int b) { return oscillatorPacked(g, b, 1ull, sc_osc); },
                             target, base_pak, deadline),
+            solveByDoubling([&](int b) { return oscillatorInertial(g, b, unit_mass,
+                                                                   gamma_inr, 1ull, sc_inr); },
+                            target, base_inr, deadline),
         };
-        for (int j = 0; j < 3; ++j) {
+        for (int j = 0; j < 4; ++j) {
             if (r[j].reached) {
                 ++acc[j].solved;
                 acc[j].ms.push_back(r[j].ms);
@@ -567,7 +700,7 @@ int main(int argc, char** argv) {
 
     if (header)
         std::printf("family,n,solver,solved,of,median_ms,par10_ms,median_passes,state_bytes_per_node\n");
-    for (int j = 0; j < 3; ++j)
+    for (int j = 0; j < 4; ++j)
         std::printf("%s,%d,%s,%d,%d,%.3f,%.1f,%.0f,%zu\n", family.c_str(), n, names[j],
                     acc[j].solved, instances, median(acc[j].ms), acc[j].par10 / instances,
                     median(acc[j].passes), state_bytes[j]);
