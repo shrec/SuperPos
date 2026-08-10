@@ -61,6 +61,22 @@ part of this queue and added new items. Current standing:
   the clock ratio); the synchronous fabric is a solver variant measured
   only end-to-end against CPU-best pinned at measurement time; the
   restart/TTS harness lives on the chip.
+  **The chromatic leg is CLOSED by exp 60**, and it confirmed the
+  prediction: 8 lanes, bit-exact at ten checkpoints, 19.8× version A at
+  equal `P_solve` against the recorded architectural band of 8.00×
+  [3.4, 18.7] in slot units — the extra factor is the 4× clock the
+  pipelined multiplier bought, which the slot-unit prediction explicitly
+  excluded. It also *corrected* this item's stated first optimization: the
+  edge multiply is not the bottleneck (the edge pipeline hides it entirely
+  behind the RNG chain), the **PRNG** multiply is, at 87.5% of every class
+  step. What remains: (i) per-lane generators and a wider edge fetch, which
+  the cycle budget bounds at about 1.7× on this graph; (ii) the synchronous
+  double-buffered fabric, the only route past `n/χ` and the design point
+  exp 58 identified; (iii) the on-chip restart/success-detect harness, which
+  exp 60 charged for by counting seeding cycles (1,089 per run) but did not
+  build; (iv) the per-cluster causal corrector. The headline standing:
+  `A_hw = 0.306` — this part loses to one desktop core by 3.27×, and no
+  amount of width fixes it, because χ = 8 is already saturated.
 - **Q-L. The interaction ISA** (new, from the exp-58 discussion): candidate
   channels beyond phase — distance coupling, orientation/visibility,
   polarity, inertia — searched in software under the binding gate of
@@ -70,9 +86,21 @@ part of this queue and added new items. Current standing:
   independent survivors. Each channel is an experiment with a
   falsification stage; a channel that cannot beat plain resolution at
   equal bits is discarded regardless of what it improves in isolation.
-- **Q-K. Board bring-up** (from exp 57): Quartus Prime Lite with Cyclone IV
-  E support, a USB-Blaster driver, and the exact part number. The CH340 on
-  COM3 is a UART, not a programmer.
+- **Q-K. CLOSED by exp 59**: board bring-up complete — the engine runs on
+  the EP4CE6E22C8N and its output is byte-exact against the reference. The
+  pin map, the flash path and the three traps are in
+  `hw/cyclone4/BOARD_NOTES.md`. (Recorded late: the commit that added exp 59
+  to the other three layers claimed this closure in its message, but the
+  script that would have written it here had already failed on an earlier
+  edit. The claim was true of the work and false of the file until now.)
+- **Q-M. Energy per solve** (new, from exp 60): the one axis on which a
+  95 mW FPGA might beat a desktop core it loses to on time. Needs what exp
+  60 did not have: a quiet host for RAPL (marginal power there varied
+  1.57 W against 12.56 W across identical repetitions under the owner's
+  background load) and a board-side meter rather than a PowerPlay
+  vectorless estimate. Answered by joules per solve at equal `P_solve`, on
+  both sides measured rather than estimated; falsified for the FPGA if it
+  loses on energy as well as on time.
 - **Q-H. Derive Z's threshold** (from 56): Z separates flipped from stalled
   groups 0.401 vs 0.150 and predicts at 0.891 held out, but its constant is
   fitted. The right object is NOT full-rotation work but **separatrix-crossing

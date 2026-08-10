@@ -180,7 +180,19 @@ multiply at the oscillator rate. The mechanism is therefore not an artifact of
 floating point, language, simulator memory semantics or ideal timing. No
 performance claim: version A is a correctness vehicle.
 
-### 15. The early projection-code results (experiments 01–09)
+### 15. The parallel fabric, built and measured (exp 60, `hw/cyclone4/cs_fabric.v`)
+Eight lanes on the chromatic schedule, bit-exact against the C++ reference at
+ten checkpoints, running on the board at the full 50 MHz. It is 19.8× faster
+than version A on the same part at equal success probability, and still
+**3.27× slower than one desktop core** (`A_hw = 0.306`). The deficit is
+located, not guessed: 87.5% of each class step serializes through the single
+shared 64×64 multiplier, because the part has 30 nine-bit multiplier elements
+and one pipelined unit needs 20. Width cannot help — the cascade's chromatic
+number is 8 and the fabric already has 8 lanes. Bit-exactness also removes the
+solve-statistics band from the ratio entirely (Prop 7.6). No energy claim: the
+CPU meter was invalid under host contention.
+
+### 16. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.

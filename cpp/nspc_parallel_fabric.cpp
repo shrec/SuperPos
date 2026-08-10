@@ -64,6 +64,7 @@
 // ============================================================================
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -464,7 +465,8 @@ static void runScheduled(const Landscape& L, const Cell& cell, Sched sched,
                          int sweeps, unsigned long long seed,
                          const std::vector<int>& color,
                          const std::vector<std::vector<int>>& classes,
-                         std::vector<int>& c_out, bool reverse_inclass = false) {
+                         std::vector<int>& c_out, bool reverse_inclass = false,
+                         int cp_at = -1, std::vector<int>* cp_out = nullptr) {
     (void)color;
     const Graph& g = L.g;
     const int q = Cell::q;
@@ -513,6 +515,10 @@ static void runScheduled(const Landscape& L, const Cell& cell, Sched sched,
         }
     } else if (sched == Sched::Chromatic) {
         for (int sweep = 0; sweep < sweeps; ++sweep) {
+            // A checkpoint INSIDE this schedule, not a shorter schedule's end:
+            // romRow depends on the total length, so the first M sweeps of an
+            // 8192-sweep anneal are not the M sweeps of an M-sweep anneal.
+            if (sweep == cp_at && cp_out) *cp_out = c;
             const unsigned short* row = cell.romRow(sweep, sweeps);
             for (const auto& cls : classes) {
                 // members are mutually non-adjacent: in-place update in any
@@ -731,23 +737,325 @@ static int selfCheck() {
     return failures == 0 ? 0 : 1;
 }
 
+// ------------------------------------------------------------------- vectors
+// The stage-1 artifact of VERSION_B_PROTOCOL.md: everything the chromatic
+// fabric RTL needs, plus the golden registers it must reproduce. The RTL is
+// not allowed to derive any of this itself -- the coloring, the lane
+// assignment and the padded edge tables are BAKED, so that what silicon runs
+// is provably the schedule this binary measured.
+//
+// Padding is what makes the fabric's edge fetch parallel. Every node is given
+// SLOTS = deg_max + 1 entries (its neighbours, its field, then zero fill); a
+// zero word is J = 0, which contributes exactly nothing to Delta-E, so the
+// pad is arithmetically invisible rather than merely masked. All P lanes then
+// read slot i of class k in the same cycle from one wide memory.
+//
+// Entry word, identical to version A: [15] field flag, [14:8] signed J,
+// [7:0] neighbour index.
+
+static const unsigned long long RNG_GAMMA = 0x9E3779B97F4A7C15ull;
+
+struct FabricPlan {
+    int K = 0, P = 0, slots = 0;
+    std::vector<int> color;                       // node -> class
+    std::vector<std::vector<int>> classes;        // class -> nodes, index order
+    std::vector<int> lane_of;                     // node -> lane (position in class)
+    std::vector<unsigned short> ent;              // [ (k*slots + i)*P + p ]
+};
+
+static FabricPlan planFabric(const Landscape& L, const Cell& cell) {
+    FabricPlan F;
+    const Graph& g = L.g;
+    F.color = fabricColor(g, F.K);
+    F.classes.assign((size_t)F.K, {});
+    for (int v = 0; v < g.n; ++v) F.classes[(size_t)F.color[v]].push_back(v);
+    F.P = 0;
+    for (const auto& cls : F.classes) F.P = std::max(F.P, (int)cls.size());
+    F.lane_of.assign((size_t)g.n, -1);
+    for (int k = 0; k < F.K; ++k)
+        for (size_t p = 0; p < F.classes[(size_t)k].size(); ++p)
+            F.lane_of[(size_t)F.classes[(size_t)k][p]] = (int)p;
+    int deg_max = 0;
+    for (int v = 0; v < g.n; ++v) deg_max = std::max(deg_max, g.row[v + 1] - g.row[v]);
+    F.slots = deg_max + 1;                        // neighbours + the field entry
+    F.ent.assign((size_t)F.K * F.slots * F.P, 0);
+    for (int k = 0; k < F.K; ++k) {
+        for (size_t p = 0; p < F.classes[(size_t)k].size(); ++p) {
+            const int v = F.classes[(size_t)k][p];
+            int i = 0;
+            for (int e = g.row[v]; e < g.row[v + 1]; ++e, ++i)
+                F.ent[((size_t)k * F.slots + i) * F.P + p] =
+                    (unsigned short)(((g.adj_j[e] & 0x7F) << 8) | (g.adj_v[e] & 0xFF));
+            if (cell.hint[v] != 0)
+                F.ent[((size_t)k * F.slots + i) * F.P + p] =
+                    (unsigned short)(0x8000 | ((cell.hint[v] & 0x7F) << 8));
+        }
+    }
+    return F;
+}
+
+// Recompute Delta-E the way the RTL will -- from the emitted tables alone --
+// and compare against the Cell. If the emission is wrong, the RTL inherits the
+// error and the "bit-exact" claim certifies a shared mistake.
+static bool verifyPlan(const Landscape& L, const Cell& cell, const FabricPlan& F,
+                       unsigned long long seed) {
+    const Graph& g = L.g;
+    const int q = Cell::q;
+    Rng rng(seed);
+    for (int trial = 0; trial < 64; ++trial) {
+        std::vector<int> c((size_t)g.n);
+        for (int v = 0; v < g.n; ++v) c[v] = rng.below(q);
+        for (int k = 0; k < F.K; ++k)
+            for (size_t p = 0; p < F.classes[(size_t)k].size(); ++p) {
+                const int v = F.classes[(size_t)k][p];
+                const int prop = (c[v] + (rng.uniform() < 0.5 ? 1 : q - 1)) % q;
+                int delta = 0;
+                for (int i = 0; i < F.slots; ++i) {
+                    const unsigned short w = F.ent[((size_t)k * F.slots + i) * F.P + p];
+                    const int j7 = (w >> 8) & 0x7F;             // 7-bit two's complement
+                    const int J = (j7 & 0x40) ? j7 - 128 : j7;
+                    const int sj = (w & 0x8000) ? 0 : c[w & 0xFF];
+                    delta += J * (cell.ctab[(prop - sj + 2 * q) % q] -
+                                  cell.ctab[(c[v] - sj + 2 * q) % q]);
+                }
+                if (delta != cell.localE(g, c, v, prop) - cell.localE(g, c, v, c[v]))
+                    return false;
+            }
+    }
+    return true;
+}
+
+static void writeHex(const char* path, const std::vector<std::string>& lines) {
+    FILE* f = std::fopen(path, "w");
+    if (!f) { std::fprintf(stderr, "cannot write %s\n", path); std::exit(2); }
+    for (const auto& s : lines) std::fprintf(f, "%s\n", s.c_str());
+    std::fclose(f);
+}
+
+static int emitVectors(unsigned long long seed, int sweeps) {
+    Landscape L = makeCascadeLandscape(13ull);
+    Cell cell;
+    cell.build(L.g);
+    FabricPlan F = planFabric(L, cell);
+    const Graph& g = L.g;
+
+    if (!verifyPlan(L, cell, F, 4242ull)) {
+        std::fprintf(stderr, "FATAL: emitted tables disagree with the Cell\n");
+        return 2;
+    }
+    for (const auto& cls : F.classes)
+        if ((int)cls.size() != F.P) {
+            std::fprintf(stderr, "FATAL: class sizes unequal; this fabric assumes P == |class|\n");
+            return 2;
+        }
+
+    char buf[512];
+    // ---- parameters
+    {
+        FILE* f = std::fopen("fab_params.vh", "w");
+        std::fprintf(f, "// generated by nspc_parallel_fabric --vectors -- do not edit\n");
+        std::fprintf(f, "`define N %d\n`define P %d\n`define K %d\n`define SLOTS %d\n",
+                     g.n, F.P, F.K, F.slots);
+        std::fprintf(f, "`define DMAX %d\n`define ROMWORDS %d\n`define TLEV %d\n",
+                     cell.dmax, (int)cell.rom.size(), Cell::TLEV);
+        std::fprintf(f, "`define SWEEPS %d\n`define SEED 64'h%016llX\n", sweeps, seed);
+        std::fprintf(f, "`define GAMMA 64'h%016llX\n", RNG_GAMMA);
+        // The plateau index is sweep*TLEV/sweeps. The RTL takes it as a shift,
+        // which is exact only when the ratio is a power of two -- so the
+        // generator refuses to emit anything else rather than let the RTL
+        // silently round a schedule the C++ did not run.
+        int ratio = sweeps / Cell::TLEV, tshift = 0;
+        if (sweeps % Cell::TLEV != 0 || (ratio & (ratio - 1)) != 0) {
+            std::fprintf(stderr, "FATAL: sweeps/TLEV = %d is not a power of two\n", ratio);
+            std::exit(2);
+        }
+        while ((1 << tshift) < ratio) ++tshift;
+        std::fprintf(f, "`define TSHIFT %d\n", tshift);
+        std::fclose(f);
+    }
+    // ---- node id per class, all lanes in one word (lane P-1 first)
+    {
+        std::vector<std::string> lines;
+        for (int k = 0; k < F.K; ++k) {
+            std::string s;
+            for (int p = F.P - 1; p >= 0; --p) {
+                std::snprintf(buf, sizeof buf, "%02X", F.classes[(size_t)k][p]);
+                s += buf;
+            }
+            lines.push_back(s);
+        }
+        writeHex("fab_nodew.hex", lines);
+    }
+    // ---- padded edge table: one line per (class, slot), all lanes, lane P-1 first
+    {
+        std::vector<std::string> lines;
+        for (int k = 0; k < F.K; ++k)
+            for (int i = 0; i < F.slots; ++i) {
+                std::string s;
+                for (int p = F.P - 1; p >= 0; --p) {
+                    std::snprintf(buf, sizeof buf, "%04X",
+                                  F.ent[((size_t)k * F.slots + i) * F.P + p]);
+                    s += buf;
+                }
+                lines.push_back(s);
+            }
+        writeHex("fab_edge.hex", lines);
+    }
+    // ---- node id per (class, lane), and the write-back map per node
+    {
+        std::vector<std::string> nodes, wb;
+        for (int k = 0; k < F.K; ++k)
+            for (int p = 0; p < F.P; ++p) {
+                std::snprintf(buf, sizeof buf, "%02X", F.classes[(size_t)k][p]);
+                nodes.push_back(buf);
+            }
+        for (int v = 0; v < g.n; ++v) {          // [7:4] class, [3:0] lane
+            std::snprintf(buf, sizeof buf, "%02X", (F.color[v] << 4) | F.lane_of[v]);
+            wb.push_back(buf);
+        }
+        writeHex("fab_node.hex", nodes);
+        writeHex("fab_wb.hex", wb);
+    }
+    // ---- acceptance ROM (identical content to version A)
+    {
+        std::vector<std::string> lines;
+        for (unsigned short w : cell.rom) {
+            std::snprintf(buf, sizeof buf, "%04X", w);
+            lines.push_back(buf);
+        }
+        writeHex("rom.hex", lines);
+    }
+    // ---- golden registers: the chromatic schedule this fabric must reproduce,
+    //      at two depths of ONE run -- a mid-schedule checkpoint at a still-hot
+    //      plateau, where trajectories have not collapsed and a match cannot be
+    //      thermodynamic coincidence, and the end of the schedule.
+    {
+        std::vector<int> c, cmid;
+        const int mid = sweeps / 8;
+        runScheduled(L, cell, Sched::Chromatic, sweeps, seed, F.color, F.classes, c,
+                     false, mid, &cmid);
+        const char* names[2] = {"fab_gold_mid.hex", "fab_gold.hex"};
+        const std::vector<int>* which[2] = {&cmid, &c};
+        for (int checkpoint = 0; checkpoint < 2; ++checkpoint) {
+            std::vector<std::string> lines;
+            for (int v = 0; v < g.n; ++v) {
+                std::snprintf(buf, sizeof buf, "%X", (*which[checkpoint])[v]);
+                lines.push_back(buf);
+            }
+            writeHex(names[checkpoint], lines);
+            std::vector<signed char> s;
+            readout(*which[checkpoint], s);
+            std::printf("gold,%s,at_sweep,%d,solved,%d,states,",
+                        checkpoint == 0 ? "mid" : "final",
+                        checkpoint == 0 ? mid : sweeps, solved(L, s) ? 1 : 0);
+            for (int v = 0; v < g.n; ++v) std::printf("%X", (*which[checkpoint])[v]);
+            std::printf("\n");
+        }
+    }
+    std::printf("plan,n,%d,P,%d,K,%d,slots,%d,dmax,%d,romwords,%d,seed,%llu,sweeps,%d\n",
+                g.n, F.P, F.K, F.slots, cell.dmax, (int)cell.rom.size(), seed, sweeps);
+    std::printf("tables verified against the Cell; wrote fab_params.vh fab_edge.hex "
+                "fab_node.hex fab_wb.hex rom.hex fab_gold_mid.hex fab_gold.hex\n");
+    return 0;
+}
+
 }  // namespace nspc
 
 // -------------------------------------------------------------------- modes
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, ceiling = false, schedulers = false;
-    int seeds = 200;
+    bool check = false, ceiling = false, schedulers = false, vectors = false,
+         timing = false;
+    int seeds = 200, vec_sweeps = 8192;
+    double burn = 0.0;
+    unsigned long long vec_seed = 700ull;
     double p_target = 0.99;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
         else if (!std::strcmp(argv[i], "--ceiling")) ceiling = true;
         else if (!std::strcmp(argv[i], "--schedulers")) schedulers = true;
+        else if (!std::strcmp(argv[i], "--vectors")) vectors = true;
+        else if (!std::strcmp(argv[i], "--time")) timing = true;
+        else if (!std::strcmp(argv[i], "--burn") && i + 1 < argc)
+            burn = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--vec-seed") && i + 1 < argc)
+            vec_seed = std::strtoull(argv[++i], nullptr, 10);
+        else if (!std::strcmp(argv[i], "--vec-sweeps") && i + 1 < argc)
+            vec_sweeps = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--p") && i + 1 < argc) p_target = std::atof(argv[++i]);
     }
     if (check) return selfCheck();
+    if (vectors) return emitVectors(vec_seed, vec_sweeps);
+
+    if (burn > 0.0) {
+        // A steady chromatic load of known size, for an external energy meter
+        // (RAPL on the CPU side). Same schedule, same instance, same 256-sweep
+        // trajectory length as the TTS optimum, so joules-per-sweep here is
+        // joules-per-sweep there.
+        Landscape L = makeCascadeLandscape(13ull);
+        Cell cell;
+        cell.build(L.g);
+        int K = 0;
+        std::vector<int> color = fabricColor(L.g, K);
+        std::vector<std::vector<int>> classes((size_t)K);
+        for (int v = 0; v < L.g.n; ++v) classes[(size_t)color[v]].push_back(v);
+        const int T = 256;
+        long long done_sweeps = 0, sink = 0;
+        std::vector<int> c;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int r = 0;; ++r) {
+            runScheduled(L, cell, Sched::Chromatic, T, 700ull + r, color, classes, c);
+            sink += c[0];
+            done_sweeps += T;
+            if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
+                >= burn) break;
+        }
+        const double el =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("burn,seconds,%.3f,sweeps,%lld,node_updates,%lld%s\n", el, done_sweeps,
+                    done_sweeps * L.g.n, sink < 0 ? " " : "");
+        return 0;
+    }
+
+    if (timing) {
+        // The CPU half of VERSION_B_PROTOCOL.md stage 2. Because the fabric is
+        // bit-for-bit this schedule, P_solve is identical by construction --
+        // the protocol's equal-success-probability condition is met by
+        // identity, not estimated -- so TTS(p) in SWEEPS is shared and the
+        // wall-clock ratio reduces exactly to the per-sweep cost ratio. What
+        // is measured here is therefore a cost per sweep, never a solver
+        // verdict; the verdict lives in exp 58's TTS table.
+        Landscape L = makeCascadeLandscape(13ull);
+        Cell cell;
+        cell.build(L.g);
+        int K = 0;
+        std::vector<int> color = fabricColor(L.g, K);
+        std::vector<std::vector<int>> classes((size_t)K);
+        for (int v = 0; v < L.g.n; ++v) classes[(size_t)color[v]].push_back(v);
+        const Sched which[2] = {Sched::Chromatic, Sched::SeqShared};
+        std::printf("schedule,sweeps,runs,total_ms,ns_per_sweep,ns_per_node_update\n");
+        for (int s = 0; s < 2; ++s)
+            for (int T : {256, 8192}) {
+                const int runs = std::max(1, 2000000 / (T * L.g.n));
+                std::vector<int> c;
+                long long sink = 0;
+                const auto t0 = std::chrono::steady_clock::now();
+                for (int r = 0; r < runs; ++r) {
+                    runScheduled(L, cell, which[s], T, 700ull + r, color, classes, c);
+                    sink += c[0];                 // keep the work observable
+                }
+                const auto t1 = std::chrono::steady_clock::now();
+                const double ms =
+                    std::chrono::duration<double, std::milli>(t1 - t0).count();
+                const double per_sweep = ms * 1e6 / ((double)runs * T);
+                std::printf("%s,%d,%d,%.3f,%.1f,%.2f%s\n", schedName(which[s]), T, runs,
+                            ms, per_sweep, per_sweep / L.g.n, sink < 0 ? " " : "");
+                std::fflush(stdout);
+            }
+        return 0;
+    }
 
     if (ceiling) {
         // The parallelism the landscape allows, as a graph property. Slots =
@@ -890,6 +1198,7 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    std::printf("modes: --self-check --ceiling --schedulers [--seeds N] [--p 0.99]\n");
+    std::printf("modes: --self-check --ceiling --schedulers [--seeds N] [--p 0.99]\n"
+                "       --vectors [--vec-seed S] [--vec-sweeps T]\n");
     return 0;
 }

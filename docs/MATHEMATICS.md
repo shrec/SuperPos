@@ -476,6 +476,36 @@ read latency where the simulation read combinationally, and a 10.7 ns setup
 violation on the 64x64 PRNG multiply at the full oscillator rate. Scope: one
 instance, one seed, one board; no timing or throughput claim.
 
+**Proposition 7.6 (bit-exactness collapses the equal-probability
+condition; exp 60).** Let a hardware schedule `H` and a reference schedule
+`R` produce identical state trajectories for every seed. Then
+`P_solve^H(t) = P_solve^R(t)` identically, so for any target `p` the
+time-to-solution of Definition 6.10 satisfies
+`TTS_H(p) / TTS_R(p) = τ_H / τ_R`, where `τ` is the wall-clock cost of one
+sweep including its share of restart overhead. ∎ The sampling uncertainty
+in `P_solve` — which dominates the width of every other comparison in this
+repository — cancels exactly, and the acceleration ratio carries only the
+uncertainty of two timing measurements. This is the formal reason
+`VERSION_B_PROTOCOL.md` makes equivalence a precondition rather than a
+courtesy: proving it does not merely justify the comparison, it removes
+the comparison's dominant error term.
+
+**Measured fact 7.7 (the parallel fabric on silicon; exp 60).** The
+chromatic 8-lane fabric on an EP4CE6E22C8N (4,985 logic elements, 99,584
+memory bits, 20 of 30 embedded multiplier elements, 50 MHz, +3.349 ns
+setup slack) reproduces `runScheduled(·, Chromatic, ·)` bit for bit at ten
+checkpoints across three seeds and three schedule lengths, and on the board
+reports states and cycle count identical to simulation. Cost: 3.99 cycles
+per node-update against version A's 20.07, at 4× the clock, hence 19.8×
+version A's wall clock at equal `P_solve`. By Prop 7.6,
+`A_hw = 0.306` against one i5-14400F core running the same schedule — the
+fabric is 3.27× slower. Measured cycle budget per class step: 27.96 of
+31.96 cycles are the phases serialized through the single shared 64×64
+multiplier, which 30 nine-bit multiplier elements cannot replicate per
+lane. Scope: one instance, one colouring, `P = 8`, chromatic schedule,
+this part; no energy claim (the CPU-side meter was invalid under host
+contention).
+
 ## 8. Open formal problems
 
 1. Prove the collapse of Measured fact 5.2 for a model family (e.g. exact

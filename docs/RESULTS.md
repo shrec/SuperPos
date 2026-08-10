@@ -2790,3 +2790,135 @@ alongside the two others this board taught us.
 **Scope.** One instance (64 nodes, 484 CSR entries, 8192 sweeps), one seed,
 one board. No performance claim is made: version A is a correctness vehicle.
 Throughput, power, and parallel scaling belong to version B.
+
+---
+
+## Experiment 60 — version B on silicon: exact, 20× faster than version A, and still slower than one core
+
+The parallel fabric of `VERSION_B_PROTOCOL.md`, built and measured on the
+EP4CE6E22C8N. Eight lanes, chromatic schedule, `hw/cyclone4/cs_fabric.v`.
+
+**Stage 1 — equivalence, which the protocol makes a precondition.** The
+colouring, the lane assignment and the padded per-class edge tables are
+emitted by `nspc_parallel_fabric --vectors`, so the RTL derives nothing and
+what silicon runs is provably the schedule the C++ measured. Against
+`runScheduled(..., Chromatic, ...)`, at two checkpoint depths of one run:
+
+| seeds | schedule | checkpoints | mismatches |
+|---|---:|---|---:|
+| 700, 713, 899 | 8192 sweeps | sweep 1024 and 8192 | 0/64 each |
+| 700 | 2048 sweeps | sweep 256 and 2048 | 0/64 |
+| 4242 | 1024 sweeps | sweep 128 and 1024 | 0/64 |
+
+Ten checkpoints, all exact. The mid-schedule checkpoint matters and the
+first version of it was wrong: it compared against a *separate* short run,
+whose annealing ladder is compressed into fewer sweeps, and reported 55/64
+mismatches at a fabric that was already correct. `romRow` depends on the
+total schedule length, so the first `M` sweeps of an 8192-sweep anneal are
+not the `M` sweeps of an `M`-sweep anneal. The checkpoint now lives inside
+the same run.
+
+**Silicon.** 4,985 logic elements (79%), 1,650 registers, 99,584 memory
+bits (36%), 20 of 30 embedded multiplier elements (67%). It closes at the
+**full 50 MHz oscillator** — setup slack +3.349 ns at the 85 °C corner,
+hold +0.452 — where version A needed a divide-by-4. Three independent
+captures, 98 of 100 whole frames identical:
+
+    FAB 1fff D 001ff7e2  4444444433333333444444445555555555555555666666666666666666666666
+
+Sweep 8191, done, 2,095,074 cycles, then the 64 node states — byte for byte
+the reference's, and the **cycle count matches simulation exactly** as well.
+
+**Stage 2 — the clock ratio, and a statistical simplification worth
+stating.** Because the fabric is the chromatic reference bit for bit, its
+`P_solve(t)` is not merely close to the C++ schedule's, it is the same
+function. The protocol's equal-success-probability condition is therefore
+met *by identity rather than by estimation*, `TTS(p)` in sweeps is shared,
+and the solve-statistics band — the ±  that dominates every other
+comparison in this repository — cancels exactly in the ratio. What is left
+is a cost per sweep on each side.
+
+At exp 58's chromatic optimum (256-sweep trajectories, 21/400 per run,
+85.39 expected restarts, `TTS(0.99)` = 21,861 sweeps):
+
+| | per sweep | per node-update | `TTS(0.99)` wall clock |
+|---|---:|---:|---:|
+| CPU, one i5-14400F core, chromatic | 1,589.8 ns | 24.84 ns | **34.75 ms** |
+| FPGA fabric at 50 MHz | 5,197.5 ns | 81.2 ns | **113.6 ms** |
+| FPGA version A at 12.5 MHz | 102,784 ns | 1,606 ns | 2,247 ms |
+
+    A_hw = TTS_CPU,chromatic / TTS_FPGA,chromatic = 0.306
+
+**The fabric is 3.27× slower than a single desktop core.** Against
+CPU-best-available rather than CPU-chromatic (seq-shared, 31.05 ms) it is
+3.66× slower. The CPU figure is the fastest of five pinned repetitions
+(spread 2.8%), which is the conservative choice: the host carried its
+owner's background load, and contention can only have made the CPU look
+worse.
+
+What version B did buy is real and large. Against version A **on the same
+part, at equal success probability** — both are exact chains and exp 58
+gives seq-shared and chromatic the identical `TTS` of 21,861 sweeps — the
+fabric is **19.8× faster**: 5.03× fewer cycles per node-update (3.99
+against 20.07) and 4× the clock. The distance to a desktop core fell from
+72.4× to 3.27×, a factor of 22, and the remaining factor is not hidden.
+
+**Where the cycles go, measured rather than reasoned about.** Per class
+step of 8 node updates, averaged over 65,536 steps:
+
+| phase | cycles | what it is |
+|---|---:|---|
+| CLS | 1.00 | latch the class's nodes and their states |
+| RUN | 14.00 | 8 RNG requests, one per cycle, plus pipeline drain |
+| SEL | 1.00 | choose the drawn proposal and its Delta-E |
+| ACC | 13.96 | up to 8 acceptance draws, one per cycle, plus drain |
+| COM | 1.00 | commit 8 nodes |
+| NXT | 1.00 | advance the class |
+| total | 31.96 | = 3.99 cycles per node-update |
+
+**27.96 of 31.96 cycles — 87.5% — is the two phases that serialize through
+the one shared multiplier.** This corrects the plan this queue item was
+carrying. Version B's stated first optimization was a fused `(J, Δs)` LUT
+"to remove the multiply" — but the multiply that costs is not the edge
+multiply, which the three-stage edge pipeline already hides behind the RNG
+chain entirely; it is the **PRNG** multiply, shared because an EP4CE6 has
+30 nine-bit multiplier elements and one 64×64 pipelined unit needs 20 of
+them. Per-lane generators would need eight such units. That is the whole
+deficit, and it is a part-size fact rather than an architectural one.
+
+Note also what *cannot* help here: the cascade's chromatic number is 8 and
+the fabric already has 8 lanes, so under the chain-preserving schedule more
+lanes buy exactly nothing on this graph (exp 58, result 3). The next
+factor must come from independent generators, a wider edge fetch, or clock
+rate — not from width.
+
+**Two structural decisions the part forced, recorded because they are the
+design.** (i) Each lane accumulates Delta-E for *both* the +1 and the −1
+proposal and selects at the end, so the edge phase does not wait on a draw
+four cycles deep in the multiplier; without it the multiplier's latency
+would be paid once per node instead of once per class. (ii) The edge path
+is three registered stages — memory, neighbour-state lookup and cosine
+difference, then multiply-accumulate. As one combinational chain it
+measured 21.02 ns against a 20 ns period and missed setup by 1.05 ns at the
+hot corner; split, it costs two cycles per class and nothing in class-step
+time, and the cycle count is unchanged at 255.6 per sweep.
+
+A third, smaller, cost an hour: `(* multstyle = "logic" *)` on the fabric
+propagates down the hierarchy into the multiplier submodule, which put the
+ten 16×16 products into LEs and grew the design to **121% of the part**.
+The attribute has to be stated at both ends.
+
+**Power: estimated on one side, not established on the other.** Quartus
+PowerPlay, vectorless, estimates 95.36 mW total (35.74 core dynamic,
+43.62 core static, 16.00 I/O) — a vendor estimate under default toggle
+assumptions, not a measurement. The CPU side failed: RAPL package energy
+on this host gave a marginal power of 1.57 W and 12.56 W on two identical
+repetitions, because the machine was carrying its owner's work (4.4
+runnable). **No energy ratio is claimed**; an eight-fold spread between
+identical repetitions is not a measurement, and the honest record is that
+the comparison needs a quiet host and a board meter (queue item Q-M).
+
+Scope: one cascade instance, one colouring, `P = 8`, the chromatic schedule
+only. The synchronous fabric — the one exp 58 identified as the design
+point past 8 lanes, and the only route to `A_hw ≈ 49×` — is not built. No
+claim is made here about it, or about any part other than this one.

@@ -43,7 +43,7 @@ back to back with no idle time, and all three were wrong: the TX pin
 "every clock pin is dead". A continuous bit stream lets the receiver lock onto
 *any* bit boundary and onto aliased baud rates, so it returns a stable,
 repeatable, plausible byte that is a rotation of the truth. The cure is to
-give the frame its own delimiters: a message like `P<hh>
+give the frame its own delimiters: a message like `P<hh>
 ` is either
 readable or obvious garbage, and cannot quietly mislead.
 
@@ -80,9 +80,18 @@ set_location_assignment PIN_91 -to clk100     ;# 50 MHz oscillator
 set_location_assignment PIN_11 -to uart_tx    ;# divisor 217, host reads 57600
 ```
 
-The engine runs on a divide-by-4 of the oscillator (12.5 MHz). At the full
-rate the 64x64 PRNG multiply misses setup by 10.7 ns; divided, the design
-closes with **9.0 ns** of slack.
+Version A runs on a divide-by-4 of the oscillator (12.5 MHz). At the full rate
+its 64x64 PRNG multiply misses setup by 10.7 ns; divided, it closes with
+**9.0 ns** of slack.
+
+**Version B runs at the full 50 MHz** (`cs_fabric_top.v`, UART divisor 433,
+host reads 115200) because the same multiply is cut into three registered
+stages and shared across the lanes: +3.349 ns of setup slack at the 85 C
+corner. The two designs therefore differ in clock rate as well as in width,
+and experiment 60 reports the two factors separately.
+
+    set_location_assignment PIN_91 -to clk50      ;# 50 MHz oscillator
+    set_location_assignment PIN_11 -to uart_tx    ;# divisor 433, host 115200
 
 ## The memory-timing fix (and what it did not fix)
 
