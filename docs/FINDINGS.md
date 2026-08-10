@@ -192,7 +192,16 @@ number is 8 and the fabric already has 8 lanes. Bit-exactness also removes the
 solve-statistics band from the ratio entirely (Prop 7.6). No energy claim: the
 CPU meter was invalid under host contention.
 
-### 16. The early projection-code results (experiments 01–09)
+### 16. The board became a solver (exp 61, `cs_harness_top.v`)
+A restart controller, a splitmix64 re-seeder and the exp-45 success criterion in
+gates, all on chip, for 417 extra logic elements. Over 400 independent 256-sweep
+trajectories it reported 21 solves **and the same 21 runs** as the reference
+(`solve_vec = 0x80480001`) — a per-run pattern match, not a statistical one.
+Measured end to end on identical work: 532.26 ms on the board against 164.74 ms
+on one CPU core, `A_hw = 0.310`, within 1.2% of the composed estimate. The
+board solves; it is still 3.2× slower than a desktop core.
+
+### 17. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.

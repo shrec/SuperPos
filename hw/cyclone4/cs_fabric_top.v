@@ -33,9 +33,10 @@ module top (input wire clk50, output wire uart_tx);
     wire [15:0] sweep_count;
     wire [31:0] cycles;
 
-    cs_fabric fabric (.clk(clk50), .rst(rst), .seed(`SEED),
+    cs_fabric fabric (.clk(clk50), .rst(rst), .seed(`SEED), .restart_en(1'b0),
                       .probe_addr(probe_addr), .probe_state(probe_state),
-                      .done(done), .sweep_count(sweep_count), .cycles(cycles));
+                      .done(done), .sweep_count(sweep_count), .cycles(cycles),
+                      .runs(), .solves(), .solve_vec(), .total_cycles());
 
     reg [6:0] idx = 7'd0;
 

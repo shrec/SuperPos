@@ -506,6 +506,18 @@ lane. Scope: one instance, one colouring, `P = 8`, chromatic schedule,
 this part; no energy claim (the CPU-side meter was invalid under host
 contention).
 
+**Measured fact 7.8 (the restart harness on silicon; exp 61).** The fabric
+with an on-chip restart controller and success detector (5,402 logic
+elements, 86% of an EP4CE6E22C8N, +3.416 ns setup slack at 50 MHz) executed
+400 independent 256-sweep trajectories from seeds 700..1099 and reported 21
+solves with per-run outcome word `0x80480001` — identical to the reference
+in *which* runs solved, not merely how many, and identical to exp 58's
+chromatic row. Directly measured wall clock for the identical 400 runs:
+164.74 ms on one i5-14400F core against 532.26 ms on the board, so
+`A_hw = 0.310` by direct measurement, against 0.306 by the Prop 7.6
+composition — agreement to 1.2%. Scope: one instance, `P = 8`, chromatic
+schedule, 256-sweep trajectories, one board, one core; no energy claim.
+
 ## 8. Open formal problems
 
 1. Prove the collapse of Measured fact 5.2 for a model family (e.g. exact

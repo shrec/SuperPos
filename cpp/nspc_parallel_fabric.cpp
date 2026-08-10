@@ -832,7 +832,7 @@ static void writeHex(const char* path, const std::vector<std::string>& lines) {
     std::fclose(f);
 }
 
-static int emitVectors(unsigned long long seed, int sweeps) {
+static int emitVectors(unsigned long long seed, int sweeps, int runlimit) {
     Landscape L = makeCascadeLandscape(13ull);
     Cell cell;
     cell.build(L.g);
@@ -848,6 +848,24 @@ static int emitVectors(unsigned long long seed, int sweeps) {
             std::fprintf(stderr, "FATAL: class sizes unequal; this fabric assumes P == |class|\n");
             return 2;
         }
+    // The on-chip success detector is generated as contiguous equal blocks,
+    // which costs a few hundred LEs instead of a membership table and 64
+    // wide masks. That is a property of this landscape family, so it is
+    // CHECKED here rather than assumed: a family that violates it makes the
+    // generator refuse, and someone writes the general detector.
+    const int nclu = (int)L.members.size();
+    const int clusz = (int)L.members[0].size();
+    for (int c = 0; c < nclu; ++c) {
+        if ((int)L.members[(size_t)c].size() != clusz) {
+            std::fprintf(stderr, "FATAL: clusters unequal in size; detector assumes blocks\n");
+            return 2;
+        }
+        for (int i = 0; i < clusz; ++i)
+            if (L.members[(size_t)c][i] != c * clusz + i) {
+                std::fprintf(stderr, "FATAL: cluster %d is not a contiguous block\n", c);
+                return 2;
+            }
+    }
 
     char buf[512];
     // ---- parameters
@@ -871,6 +889,15 @@ static int emitVectors(unsigned long long seed, int sweeps) {
         }
         while ((1 << tshift) < ratio) ++tshift;
         std::fprintf(f, "`define TSHIFT %d\n", tshift);
+        std::fprintf(f, "`define NCLU %d\n`define CLUSZ %d\n", nclu, clusz);
+        // 0 means run forever; a limit freezes the counters at a fixed end
+        // state, so the board reports a number to check rather than a moving
+        // average to agree with.
+        std::fprintf(f, "`define RUNLIMIT %d\n", runlimit);
+        // Strict index readout: state d reads DOWN iff q/4 < d < 3q/4, and a
+        // cluster is down iff a strict majority of its members are.
+        std::fprintf(f, "`define DOWN_LO %d\n`define DOWN_HI %d\n`define MAJ %d\n",
+                     Cell::q / 4 + 1, (3 * Cell::q - 1) / 4, clusz / 2 + 1);
         std::fclose(f);
     }
     // ---- node id per class, all lanes in one word (lane P-1 first)
@@ -969,6 +996,8 @@ int main(int argc, char** argv) {
          timing = false;
     int seeds = 200, vec_sweeps = 8192;
     double burn = 0.0;
+    int vec_runs = 400;
+    int solvecount = 0;
     unsigned long long vec_seed = 700ull;
     double p_target = 0.99;
     for (int i = 1; i < argc; ++i) {
@@ -979,15 +1008,62 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--time")) timing = true;
         else if (!std::strcmp(argv[i], "--burn") && i + 1 < argc)
             burn = std::atof(argv[++i]);
+        else if (!std::strcmp(argv[i], "--solvecount") && i + 1 < argc)
+            solvecount = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--vec-seed") && i + 1 < argc)
             vec_seed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(argv[i], "--vec-sweeps") && i + 1 < argc)
             vec_sweeps = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--vec-runs") && i + 1 < argc)
+            vec_runs = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--p") && i + 1 < argc) p_target = std::atof(argv[++i]);
     }
     if (check) return selfCheck();
-    if (vectors) return emitVectors(vec_seed, vec_sweeps);
+    if (vectors) return emitVectors(vec_seed, vec_sweeps, vec_runs);
+
+    if (solvecount > 0) {
+        // The exact number the on-chip restart harness must reproduce. Runs
+        // r = 0..R-1 use seed base+r, the same sequence the RTL's restart
+        // controller walks, so this is a prediction with one right answer
+        // rather than a distribution to agree with.
+        Landscape L = makeCascadeLandscape(13ull);
+        Cell cell;
+        cell.build(L.g);
+        int K = 0;
+        std::vector<int> color = fabricColor(L.g, K);
+        std::vector<std::vector<int>> classes((size_t)K);
+        for (int v = 0; v < L.g.n; ++v) classes[(size_t)color[v]].push_back(v);
+        int done_n = 0;
+        std::string bits;
+        const auto tc0 = std::chrono::steady_clock::now();
+        for (int r = 0; r < solvecount; ++r) {
+            std::vector<int> c;
+            std::vector<signed char> s;
+            runScheduled(L, cell, Sched::Chromatic, vec_sweeps, vec_seed + r,
+                         color, classes, c);
+            readout(c, s);
+            const bool ok = solved(L, s);
+            done_n += ok ? 1 : 0;
+            bits += ok ? '1' : '0';
+        }
+        const double cpu_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - tc0).count();
+        unsigned int vec32 = 0;
+        for (int r = 0; r < solvecount && r < 32; ++r)
+            if (bits[(size_t)r] == '1') vec32 |= 1u << r;
+        std::printf("solvecount,base_seed,%llu,sweeps,%d,runs,%d,solves,%d,vec32,%08X,"
+                    "cpu_ms,%.3f\n",
+                    vec_seed, vec_sweeps, solvecount, done_n, vec32, cpu_ms);
+        std::printf("per_run,%s\n", bits.c_str());
+        // The bench reads its expectation rather than carrying a literal, so a
+        // change of instance or seed base cannot leave a stale target behind.
+        if (FILE* e = std::fopen("fab_expect.txt", "w")) {
+            std::fprintf(e, "%d %d %08X\n", solvecount, done_n, vec32);
+            std::fclose(e);
+        }
+        return 0;
+    }
 
     if (burn > 0.0) {
         // A steady chromatic load of known size, for an external energy meter

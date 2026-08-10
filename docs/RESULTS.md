@@ -2922,3 +2922,70 @@ Scope: one cascade instance, one colouring, `P = 8`, the chromatic schedule
 only. The synchronous fabric — the one exp 58 identified as the design
 point past 8 lanes, and the only route to `A_hw ≈ 49×` — is not built. No
 claim is made here about it, or about any part other than this one.
+
+---
+
+## Experiment 61 — the harness on the chip: the board solves, and the same runs solve
+
+Experiment 60 measured a fabric that replayed one fixed schedule and took its
+success statistics from the CPU's table. That is not a solver. The TTS optimum
+for this schedule is 256-sweep trajectories (exp 58), so a solver is a **restart
+engine**, and `VERSION_B_PROTOCOL.md` §3 requires the loop to live on the chip —
+a host that mediated each run would put its own latency inside the number.
+
+**What was added.** A restart controller inside `cs_fabric.v`: at the end of a
+schedule it scores the run with an on-chip success detector, re-seeds the 64
+splitmix64 streams from `seed + r`, re-initialises the 64 states and goes again,
+freezing its counters at a configured run limit. The detector is the exp-45
+criterion in gates — strict index readout, then every cluster's readout majority
+down — generated as contiguous equal blocks, a property of this landscape family
+that the vector generator **checks and refuses to emit without** rather than
+assumes.
+
+**The check is which runs solve, not how many.** Run `r` uses seed `700 + r`,
+the same sequence `nspc_parallel_fabric --solvecount` walks, so the board and
+the reference can be compared run by run. `solve_vec` carries the first 32
+outcomes as bits. A solve count can agree by luck; a 32-bit pattern cannot, and
+an off-by-one in the majority threshold or a re-seeding path that drifted by one
+run would show here and in nothing else.
+
+    HRN 00000190 00000015 80480001 000001961925
+        runs=400  solves=21  vec=0x80480001  cycles=26,613,029
+
+    reference: runs,400,solves,21,vec32,80480001
+
+400 runs, **21 solves**, and the same 21 runs. Three independent captures, 129
+of 131 whole frames identical. The reference's per-run string for the first 32
+runs is `10000000000000000001001000000001`; the board's `solve_vec` is the same
+bits. The 21/400 also reproduces exp 58's chromatic row exactly, which is the
+expected consequence of stage-1 bit-exactness and would have been alarming
+otherwise.
+
+**Stage 2, now measured end to end rather than composed.** Both sides ran the
+same 400 trajectories from the same seeds and got the same 21 solutions:
+
+| | 400 runs × 256 sweeps | per run | `TTS(0.99)` |
+|---|---:|---:|---:|
+| CPU, one i5-14400F core | **164.74 ms** | 411.8 µs | 35.17 ms |
+| FPGA harness at 50 MHz | **532.26 ms** | 1.3307 ms | 113.63 ms |
+
+    A_hw = 0.310    the board is 3.23x slower
+
+The CPU figure is the fastest of five pinned repetitions (spread 2.2%), which
+is the conservative choice on a host carrying its owner's background work. The
+directly measured 3.23× agrees with exp 60's composed estimate of 3.27× to
+1.2%, which is the point of measuring it twice: the composition assumed the
+restart cost was 1,089 seeding cycles and nothing else, and it was right.
+
+**Cost on the part.** 5,402 logic elements (86%), 99,584 memory bits (36%), 20
+of 30 embedded multiplier elements, +3.416 ns setup slack at 50 MHz. The whole
+design grew by 417 logic elements over exp 60's — 6.7% of the device buys the
+restart controller, the splitmix64 re-seeder, the detector and the counters,
+which is the difference between a replayer and a solver.
+
+**Scope and what it does not show.** One instance, one colouring, `P = 8`,
+chromatic schedule, 256-sweep trajectories, one board, one CPU core. The board
+is a solver now, but a solver for a problem baked into its bitstream: the
+colouring, the edge tables and the acceptance ROM are configuration, not input.
+Nothing here says anything about the synchronous fabric, about other landscape
+families, or about energy (queue item Q-M, unchanged).

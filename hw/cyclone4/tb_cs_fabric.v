@@ -24,9 +24,12 @@ module tb_cs_fabric;
 
     always #5 clk = ~clk;
 
-    cs_fabric dut (.clk(clk), .rst(rst), .seed(`SEED), .probe_addr(probe),
-                   .probe_state(pstate), .done(done),
-                   .sweep_count(sweep_count), .cycles(cycles));
+    // restart_en low: this bench measures ONE schedule against the golden
+    // registers, which is what stage 1 is. The harness has its own bench.
+    cs_fabric dut (.clk(clk), .rst(rst), .seed(`SEED), .restart_en(1'b0),
+                   .probe_addr(probe), .probe_state(pstate), .done(done),
+                   .sweep_count(sweep_count), .cycles(cycles),
+                   .runs(), .solves(), .solve_vec(), .total_cycles());
 
     reg [3:0] gold     [0:`N-1];
     reg [3:0] gold_mid [0:`N-1];

@@ -54,12 +54,20 @@
 module cs_fabric (
     input  wire        clk,
     input  wire        rst,             // synchronous
-    input  wire [63:0] seed,
+    input  wire [63:0] seed,            // run r uses seed + r
+    input  wire        restart_en,      // 0: one schedule, then halt
     input  wire [7:0]  probe_addr,
     output wire [2:0]  probe_state,
     output reg         done,
     output reg  [15:0] sweep_count,
-    output reg  [31:0] cycles           // solve cycles, seeding excluded
+    output reg  [31:0] cycles,          // this run's cycles, seeding excluded
+    // The on-chip harness (VERSION_B_PROTOCOL.md section 3). The TTS optimum
+    // is 256-sweep trajectories, so a solver is a restart engine; a host that
+    // mediated each run would put its own latency inside the measurement.
+    output reg  [31:0] runs,
+    output reg  [31:0] solves,
+    output reg  [31:0] solve_vec,       // outcome of runs 0..31, bit r = run r
+    output reg  [47:0] total_cycles     // everything, seeding included
 );
     localparam [63:0] MULT   = 64'h2545F4914F6CDD1D;   // xorshift64* constant
     localparam [63:0] SM_C1  = 64'hBF58476D1CE4E5B9;   // splitmix64 constants
@@ -68,7 +76,7 @@ module cs_fabric (
 
     localparam S_RST=0, S_SM1=1, S_SM1W=2, S_SM2=3, S_SM2W=4, S_SMW=5,
                S_ID=6, S_IDW=7, S_CLS=8, S_RUN=9, S_SEL=10, S_ACC=11,
-               S_COM=12, S_NXT=13, S_HALT=14;
+               S_COM=12, S_NXT=13, S_HALT=14, S_EVAL=15;
 
     // ------------------------------------------------------------- memories
     (* ramstyle = "logic" *) reg [2:0]      state_q [0:`N-1];   // 192 bits
@@ -213,6 +221,39 @@ module cs_fabric (
 
     // Both phases end when their last tagged draw has returned; the memory
     // pipelines drain strictly sooner, so one condition covers both.
+    // ------------------------------------------------- the success detector
+    // Strict index readout (exp 52's tie convention), then the exp-45
+    // criterion: solved iff EVERY cluster's readout majority is down. The
+    // detector is generated as contiguous equal blocks, and the generator
+    // refuses to emit vectors for a family where that is false -- so this is
+    // a checked property of the landscape, not an assumption of the RTL.
+    wire [`N-1:0] down_v;
+    genvar gv, gc;
+    generate
+        for (gv = 0; gv < `N; gv = gv + 1) begin : rdout
+            assign down_v[gv] = (state_q[gv] >= `DOWN_LO) && (state_q[gv] <= `DOWN_HI);
+        end
+    endgenerate
+
+    function [7:0] popc(input [`CLUSZ-1:0] x);
+        integer b;
+        begin
+            popc = 8'd0;
+            for (b = 0; b < `CLUSZ; b = b + 1) popc = popc + {7'd0, x[b]};
+        end
+    endfunction
+
+    wire [`NCLU-1:0] clu_down;
+    generate
+        for (gc = 0; gc < `NCLU; gc = gc + 1) begin : clu
+            assign clu_down[gc] = popc(down_v[gc*`CLUSZ +: `CLUSZ]) >= `MAJ;
+        end
+    endgenerate
+    wire solved_w = &clu_down;
+
+    reg [63:0] cur_seed;
+    reg [31:0] run_idx;
+
     wire lane_ret = mo_v && (mo_tag < `P);
     wire run_done = (ec >= `SLOTS + 3) && (ri == `P) && (pend == 0);
     wire acc_done = (si == `P) && (pend == 0) && !rom_v_d;
@@ -229,7 +270,11 @@ module cs_fabric (
             fsm <= S_SM1; vsel <= 8'd0; sm <= seed; kcls <= 4'd0;
             sweep_count <= 16'd0; done <= 1'b0; cycles <= 32'd0;
             rom_base <= 16'd0; pend <= 5'd0;
+            cur_seed <= seed; run_idx <= 32'd0;
+            runs <= 32'd0; solves <= 32'd0; solve_vec <= 32'd0;
+            total_cycles <= 48'd0;
         end else begin
+            if (fsm != S_HALT) total_cycles <= total_cycles + 48'd1;
             if (fsm >= S_CLS && fsm != S_HALT) cycles <= cycles + 32'd1;
 
             // capture returns wherever they land
@@ -343,8 +388,11 @@ module cs_fabric (
                 if (kcls == `K-1) begin
                     kcls <= 4'd0;
                     if (sweep_count == `SWEEPS-1) begin
-                        done <= 1'b1;
-                        fsm  <= S_HALT;
+                        if (restart_en) fsm <= S_EVAL;
+                        else begin
+                            done <= 1'b1;
+                            fsm  <= S_HALT;
+                        end
                     end else begin
                         sweep_count <= sweep_count + 16'd1;
                         if (((sweep_count + 16'd1) >> `TSHIFT) != (sweep_count >> `TSHIFT))
@@ -355,6 +403,25 @@ module cs_fabric (
                     kcls <= kcls + 4'd1;
                     fsm  <= S_CLS;
                 end
+            end
+            // ---- score this run and start the next from seed + r
+            S_EVAL: begin
+                runs   <= runs + 32'd1;
+                if (solved_w) solves <= solves + 32'd1;
+                if (run_idx < 32'd32) solve_vec[run_idx[4:0]] <= solved_w;
+                run_idx  <= run_idx + 32'd1;
+                cur_seed <= cur_seed + 64'd1;
+                sm       <= cur_seed + 64'd1;   // S_SM1 adds GAMMA, as the C++ does
+                vsel <= 8'd0; kcls <= 4'd0; sweep_count <= 16'd0;
+                rom_base <= 16'd0; cycles <= 32'd0;
+                // A run limit freezes the counters at a fixed end state, so the
+                // board reports a number to check rather than a moving average
+                // to agree with -- and total_cycles then IS the wall clock of
+                // exactly the runs the reference timed.
+                if (`RUNLIMIT != 0 && (runs + 32'd1) == `RUNLIMIT) begin
+                    done <= 1'b1;
+                    fsm  <= S_HALT;
+                end else fsm <= S_SM1;
             end
             S_HALT: ;
             default: fsm <= S_HALT;

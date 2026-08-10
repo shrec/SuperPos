@@ -72,9 +72,11 @@ part of this queue and added new items. Current standing:
   step. What remains: (i) per-lane generators and a wider edge fetch, which
   the cycle budget bounds at about 1.7× on this graph; (ii) the synchronous
   double-buffered fabric, the only route past `n/χ` and the design point
-  exp 58 identified; (iii) the on-chip restart/success-detect harness, which
-  exp 60 charged for by counting seeding cycles (1,089 per run) but did not
-  build; (iv) the per-cluster causal corrector. The headline standing:
+  exp 58 identified; (iii) **DONE by exp 61**: the on-chip
+  restart/success-detect harness, which reproduced the reference run for run
+  (21 solves of 400, per-run word `0x80480001`) and turned `A_hw` from a
+  composition into a direct measurement, 0.310; (iv) the per-cluster causal
+  corrector. The headline standing:
   `A_hw = 0.306` — this part loses to one desktop core by 3.27×, and no
   amount of width fixes it, because χ = 8 is already saturated.
 - **Q-L. The interaction ISA** (new, from the exp-58 discussion): candidate

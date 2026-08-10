@@ -33,7 +33,9 @@ are experiments 59 and 60, and the second one is not flattering:
 | `cs_fabric.v` | version B: P lanes on the chromatic schedule, shared PRNG service, three-stage edge path |
 | `cs_board_top.v` | version A on the board, UART report |
 | `cs_fabric_top.v` | version B on the board, UART report including the cycle counter |
+| `cs_harness_top.v` | the restart harness on the board: runs, solves, per-run outcome word, total cycles |
 | `tb_cs_engine.v`, `tb_cs_fabric.v` | the equivalence benches |
+| `tb_cs_harness.v` | the restart bench: the same runs must solve, on chip and in the reference |
 | `BOARD_NOTES.md` | the measured pin map, the flash path, and the three traps this board sets |
 
 Rebuild and re-verify version B (any machine with Icarus Verilog):
@@ -98,10 +100,13 @@ lanes buy exactly nothing (exp 58, result 3). Remaining, in value order:
    the design point exp 58 identified (`A_hw ≈ 49×` at 64 lanes in slot units).
    It is a different dynamics, so `VERSION_B_PROTOCOL.md` §2 governs it: it may
    be measured only end-to-end against CPU-best pinned at measurement time.
-3. **The on-chip restart/success-detect harness.** Exp 60 charged for restarts
-   by counting seeding cycles (1,089 per run) but did not build the controller;
-   the TTS optimum is 256-sweep trajectories, so the harness is what a real
-   solver would be.
+3. ~~The on-chip restart/success-detect harness~~ — **built, exp 61.** 417
+   extra logic elements (86% of the part in total) buy a restart controller, a
+   splitmix64 re-seeder and the exp-45 success criterion in gates. Over 400
+   independent 256-sweep trajectories the board reported 21 solves *and the
+   same 21 runs* as the reference (`solve_vec = 0x80480001`), which turned
+   `A_hw` from a composition into a direct measurement: 532.26 ms on the board
+   against 164.74 ms on one CPU core, `A_hw = 0.310`.
 4. **The per-cluster causal corrector** (front detect, coherence, Z
    accumulator, lock timer → local unlock), which exp 55 measured as strictly
    better than checkpoint rollback. `z_crit` is already a port and deliberately
