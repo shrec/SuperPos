@@ -48,12 +48,12 @@ part of this queue and added new items. Current standing:
   interiors); the synchronous double-buffered fabric loses only ×1.29 in
   sweeps (point estimate) and predicts `A_hw ≈ 49× [23, 107]` at 64 lanes;
   per-lane RNG streams are licensed; TTS is restart-dominated (optimum
-  256–512 sweeps), so the fabric needs an on-chip restart harness. What
-  remains is the RTL leg: fused `(J, Δs)` LUT to remove the multiply, the
-  synchronous double-buffered engine array with per-lane splitmix64-seeded
-  xorshift64* streams, the restart/success-detect harness, the per-cluster
-  causal corrector, then node-updates/s, power, and cost per useful
-  collective transition measured on the chip against the CPU reference.
+  256–512 sweeps), so the fabric needs an on-chip restart harness.
+  *(The RTL to-do list that stood here — "fused `(J, Δs)` LUT to remove the
+  multiply" first — was **wrong**, and is superseded by the exp-60 paragraph
+  below. It is deleted rather than left with a correction twenty lines
+  later, because a reader working top-down would have built the wrong
+  thing.)*
   Falsified for the prediction if the silicon fabric's TTS ratio to
   version A lands outside the recorded `A_hw` bands at equal `P_solve`.
   The measurement rules are frozen in `VERSION_B_PROTOCOL.md`: chromatic
@@ -75,10 +75,23 @@ part of this queue and added new items. Current standing:
   exp 58 identified; (iii) **DONE by exp 61**: the on-chip
   restart/success-detect harness, which reproduced the reference run for run
   (21 solves of 400, per-run word `0x80480001`) and turned `A_hw` from a
-  composition into a direct measurement, 0.310; (iv) the per-cluster causal
-  corrector. The headline standing:
-  `A_hw = 0.306` — this part loses to one desktop core by 3.27×, and no
-  amount of width fixes it, because χ = 8 is already saturated.
+  composition into a direct measurement; (iv) the per-cluster causal
+  corrector.
+  **The headline standing: `A_hw = 0.310`** — this part loses to one desktop
+  core by 3.23×. Two numbers appear in the record and they are not the same
+  measurement: exp 60's **0.306** composes the FPGA cycle count with the CPU's
+  solve statistics via Prop 7.6, exp 61's **0.310** measures both sides
+  directly on the same 400 trajectories. The direct one is the standing
+  figure; their 1.2% agreement is a check on the composition, not a
+  disagreement. And no amount of width fixes it, because χ = 8 is already
+  saturated.
+  **Bound on this part (computed, not estimated):** tying one core requires
+  ≤ 10.05 cycles per class step, and the edge fetch alone floors a class step
+  at 10 cycles at the current 128-bit width. So an EP4CE6 cannot *beat* one
+  desktop core on this instance under any architecture — a perfect, fully
+  overlapped, multiply-free pipeline reaches a tie. That bound is what
+  retires the FPGA optimization line on this part rather than any single
+  failed attempt.
 - **Q-L. The interaction ISA** (new, from the exp-58 discussion): candidate
   channels beyond phase — distance coupling, orientation/visibility,
   polarity, inertia — searched in software under the binding gate of
