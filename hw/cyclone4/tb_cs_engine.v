@@ -18,7 +18,8 @@ module tb_cs_engine;
 
     cs_engine dut (
         .clk(clk), .rst(rst), .seed(`SEED),
-        .z_crit(16'd0), .done(done), .sweep_count(sweep_count)
+        .z_crit(16'd0), .probe_addr(8'd0), .probe_state(),
+        .done(done), .sweep_count(sweep_count)
     );
 
     always #5 clk = ~clk;

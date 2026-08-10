@@ -29,6 +29,8 @@ module cs_engine (
     input  wire        rst,
     input  wire [63:0] seed,
     input  wire [15:0] z_crit,             // version-B hook; unused in A
+    input  wire [7:0]  probe_addr,         // read-only observation port
+    output wire [2:0]  probe_state,
     output reg         done,
     output reg  [15:0] sweep_count
 );
@@ -37,6 +39,9 @@ module cs_engine (
     reg [15:0] csr_ent [0:`ENTRIES-1];
     reg [15:0] rom     [0:`ROMWORDS-1];
     reg [2:0]  state_q [0:`N-1];
+
+    // Observation port: purely combinational read, no effect on the dynamics.
+    assign probe_state = state_q[probe_addr];
 
     initial begin
         $readmemh("csr_row.hex", csr_row);
