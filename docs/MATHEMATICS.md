@@ -24,6 +24,10 @@ tested). Experiments live in `cpp/`; the chronological record is `RESULTS.md`.
 | `K_s` | SHIL pinning coefficient (term `−(K_s/2) Σ cos 2θ_i`) |
 | `T_sim` | simulated time, `steps × dt` at reference `dt = 0.1` |
 | `B` | escape barrier, Definition 4.2 |
+| `χ(G)` | chromatic number of graph `G` |
+| `P` | parallel lane count of a fabric |
+| `TTS(p)` | time to solution at target probability `p`, Definition 6.10 |
+| `A_hw(P)` | architectural speedup at `P` lanes, Definition 6.10 |
 
 ---
 
@@ -344,6 +348,89 @@ under the lenient tie convention and shift down under the strict one; the
 `q*` location is unaffected because all `q` shared one convention within
 that scan.
 
+**Definition 6.8 (update schedules).** One sweep updates every node exactly
+once with the level-2 cell's datapath (Measured fact 6.7). The *sequential*
+schedule updates nodes in index order, each update reading the current
+state. The *chromatic* schedule fixes a proper coloring `V = V_1 ∪ … ∪ V_K`
+and updates the classes in order, all nodes of one class simultaneously,
+each reading the pre-class state. The *synchronous* schedule updates all
+`n` nodes simultaneously from a double-buffered pre-sweep state. Each node
+draws from its own PRNG stream in the non-sequential schedules.
+
+**Proposition 6.9 (class serialization).** If `V_k` is independent in `G`,
+the simultaneous update of `V_k` (each node's proposal and acceptance
+computed from the pre-class state, with per-node independent randomness)
+produces the same state as updating `V_k`'s nodes one at a time in any
+order. *Proof.* The local energy of `v` depends only on `v` and `N(v)`;
+independence gives `u ∉ N(v)` for `u, v ∈ V_k`, so no update in the class
+changes any other class member's local energy, and the per-node draws are
+independent of order. ∎ *Corollary.* The chromatic schedule is the
+sequential single-site Metropolis dynamics in color-major node order — the
+same chain family as the sequential sweep, at `Σ_k ⌈|V_k|/P⌉` lane slots
+per sweep on `P` lanes instead of `n`. (Verified bit-for-bit by the exp-58
+self-check: forward and reversed in-class serialization agree exactly.)
+*Remark.* No such reduction exists for the synchronous schedule: adjacent
+nodes read each other's old state (the antiferromagnetic pair that swaps
+sides forever at low temperature is the standard counterexample), so its
+dynamics is a different algorithm and its solving power is an empirical
+question, not a corollary.
+
+**Definition 6.10 (TTS and architectural speedup).** For a schedule run at
+annealing length `t` sweeps with per-run solve probability `P_solve(t)`,
+
+    TTS(p; t) = t · max(1, ln(1−p) / ln(1−P_solve(t))),
+
+the expected total sweeps of independent fixed-length restarts until
+cumulative success probability `p`; `TTS(p) = min_t TTS(p; t)` over the
+measured ladder of lengths. A minimum on the ladder's lower edge is an
+upper bound on the true `TTS(p)`, not an estimate of it. The architectural
+speedup of a scheduled fabric at `P` lanes is
+
+    A_hw(P) = U_seq / S_sched(P),
+
+where `U_seq` is the sequential engine's `TTS(p)` in node-update slots
+(`t · n`) and `S_sched(P)` the scheduled fabric's `TTS(p)` in lane slots
+(`t · Σ_k ⌈|V_k|/P⌉` chromatic, `t · ⌈n/P⌉` synchronous). `A_hw` assumes
+both engines share the per-update datapath cost; silicon-level discounts
+(memory ports, fanout, clock) are outside it.
+
+**Measured fact 6.11 (schedule robustness and the parallel ceiling;
+exp 58).** On the cascade instance of Definition 6.1 (`m = 8`, `K_8`,
+`f = 2`, `h = 3`), with the level-2 cell of Measured fact 6.7 held fixed,
+at 400 seeds per point over schedule lengths `t ∈ {32, …, 65536}` sweeps:
+the sequential, per-node-RNG sequential, chromatic and synchronous
+schedules' `P_solve(t)` agree within binomial noise — max `|z| = 2.0` over
+36 rung-wise comparisons against the sequential reference, with sign flips
+across the ladder. `TTS(0.99)` in sweeps (all ladder minima interior):
+sequential 21,861 `[14,340, 33,488]` at `t = 256`; per-node-RNG 21,255
+`[15,768, 28,794]`; chromatic 21,861 `[14,340, 33,488]`; synchronous
+28,278 `[20,087, 40,005]` at `t = 512`. With `χ = 8` exact for the cascade
+graph (complete-8 clusters force `χ ≥ 8`; an exact coloring achieves it),
+`A_hw` saturates at `n/χ = 8.00` `[3.4, 18.7]` for the chromatic schedule
+at every `P ≥ 8`, while the synchronous schedule at `P = 64` predicts
+`A_hw = 49.5` `[22.9, 106.7]` — its ×1.29 sweep penalty (point estimate,
+bands overlapping) is far below its 8× lane advantage over the chromatic
+ceiling. RNG partitioning into per-node streams has no measurable effect.
+Scope: one instance family, `p = 0.99`, architectural slot units (equal
+per-update datapath cost assumed); silicon-level discounts excluded.
+
+**Definition 6.12 (channel null, cost ledger, value).** An interaction
+channel occupying `b` extra state bits per node is compared against the
+*equal-bit null*: the pure phase cell at `q' = q · 2^b`, same instances,
+seeds, budget ladder and `TTS(p)` estimator. Its cost is the five-entry
+ledger
+
+    C_c = (C_state, C_LUT, C_routing, C_connectivity, C_parallelism),
+
+reported componentwise: state bits (plus schedule buffers), added
+interaction-table address bits (additive for separable kernels
+`K = Σ_c K_c(Δ_c)`, multiplicative for joint tables), added ports per
+node, activated/deactivated working-graph edges, and the induced change in
+`χ` and class balance (hence lane slots per sweep). The scalar
+`V_c = ΔTTS / C_c` under a stated unit basket is a *ranking device only*;
+the ledger is the record. (Governing procedure: `INTERACTION_ISA_GATE.md`;
+these are procedural definitions, not claims about any landscape.)
+
 ## 7. Task-level measured facts (experiments 39–42b)
 
 **Measured fact 7.1 (compiled solver verdicts; exp 39).** On sparse local
@@ -378,6 +465,16 @@ binary annealing wins every locally-navigable cell by 24–102×; on
 planted-barrier families binary solves 0/75 while all three relational
 variants solve 75/75. The two statements together are the task-level form
 of the barrier laws of §4.
+
+**Measured fact 7.5 (silicon realization; exp 59).** The integer clock cell
+of `CELL_SPEC.md`, synthesized for an EP4CE6E22C8N (1,339 logic elements,
+93,304 memory bits, 9.0 ns setup slack at 12.5 MHz), reports node states
+identical to the C++ reference for the cascade instance: all 64 states, sweep
+8191, byte for byte, reproduced across three runs and 37 frames. Two
+divergences invisible to simulation were required to reach it: synchronous M9K
+read latency where the simulation read combinationally, and a 10.7 ns setup
+violation on the 64x64 PRNG multiply at the full oscillator rate. Scope: one
+instance, one seed, one board; no timing or throughput claim.
 
 ## 8. Open formal problems
 

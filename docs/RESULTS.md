@@ -2636,3 +2636,157 @@ hold it; the part number decides version B's parallelism. Until the
 programmer and Quartus are in place, the simulation result stands as the
 evidence — and it is the one that matters at this stage, because it is about
 the computation rather than about any particular chip.
+
+---
+
+## Experiment 58 — version B in simulation: the schedule is free, the graph sets the ceiling
+
+Version B (queue item Q-J) wants many node engines in parallel — and
+parallel update is not the same algorithm as the sequential sweep. A node
+updated simultaneously with its neighbor sees the neighbor's OLD state; the
+naive lane-count speedup silently swaps the Markov chain underneath the
+measurement. Before any parallel RTL exists, the questions answerable in
+simulation were asked there, on the same integer cell the RTL implements
+(`cpp/nspc_parallel_fabric.cpp`, anchored bit-for-bit to `clockRunInt` in
+its self-check — the exp-57 discipline, kept).
+
+Four schedules, identical frozen cell (q = 8, cbits = 4, midpoint ROM),
+identical work per sweep (n node updates), on the exp-45 cascade instance,
+400 seeds per point, schedule lengths 32…65536 sweeps:
+
+- **seq-shared** — the reference: one RNG stream, index order (= version A);
+- **seq-pernode** — index order, one stream per node: isolates the RNG
+  partitioning every parallel lane needs;
+- **chromatic** — color classes updated simultaneously; by Proposition 6.9
+  this is the same Metropolis family reordered, so it PRESERVES the
+  dynamics by construction;
+- **synchronous** — all 64 nodes at once, double-buffered: a genuinely
+  different dynamics whose solving power is the open question.
+
+**Result 1 — the mechanism is schedule-robust.** Across a 2048× range of
+schedule lengths, no schedule's `P_solve(t)` separates from the sequential
+reference: max |z| = 2.0 over 36 rung-wise binomial comparisons, signs
+flipping across the ladder (synchronous sits nominally below the reference
+at short schedules and nominally above at 32768/65536 — 210/400 and 219/400
+against 186/400 and 191/400 — a trend this seed count does not resolve).
+The collective-transition mechanism does not care in what order, or how
+simultaneously, the nodes are asked.
+
+**Result 2 — TTS is restart-dominated, and all four schedules pay the same.**
+`TTS(0.99)` (Definition 6.10), minima all interior to the ladder:
+
+| schedule | optimum t | solved there | TTS(0.99), sweeps | 95% band |
+|---|---:|---:|---:|---|
+| seq-shared | 256 | 21/400 | 21,861 | [14,340, 33,488] |
+| seq-pernode | 512 | 42/400 | 21,255 | [15,768, 28,794] |
+| chromatic | 256 | 21/400 | 21,861 | [14,340, 33,488] |
+| synchronous | 512 | 32/400 | 28,278 | [20,087, 40,005] |
+
+Many short anneals beat one long one — the optimum sits at 256–512 sweeps
+with per-run solve probability 5–10%. Version B's on-chip harness should
+therefore be a restart engine first and a long-run engine second.
+Per-node RNG partitioning is measurement-invisible (seq-pernode within
+noise of seq-shared): per-lane xorshift64* streams seeded by the splitmix64
+sequencer are licensed for the RTL.
+
+**Result 3 — the graph, not the silicon, caps the chain-preserving
+fabric.** The chromatic ceiling is `n/χ(G)` lane slots, and for the cascade
+family χ = 8 exactly (complete-8 clusters force χ ≥ 8; the harness's exact
+coloring achieves 8, in eight balanced classes of 8). So a chromatic
+version B saturates at **8.00× [3.4, 18.7]** for every P ≥ 8 — dense
+cluster interiors are parallelism-poor, and adding lanes past the chromatic
+number buys nothing. The mixed-topology predict family colors to 8 with
+unbalanced classes (43, 44, 20, 11, 8, 6, 6, 6): its chromatic fabric
+reaches 18× at 64 lanes.
+
+**Result 4 — the synchronous fabric is the design point.** The only
+schedule that can pass `n/χ` loses only a factor 1.29 [point estimate] in
+sweeps, and buys the full lane count back:
+
+| lanes | chromatic A_hw | synchronous A_hw |
+|---:|---:|---:|
+| 8 | 8.00 [3.4, 18.7] | 6.2 [2.9, 13.3] |
+| 16 | 8.00 | 12.4 [5.7, 26.7] |
+| 32 | 8.00 | 24.7 [11.5, 53.4] |
+| 64 | 8.00 | **49.5 [22.9, 106.7]** |
+
+(`A_hw` per Definition 6.10: architectural slot units, both engines assumed
+to share version A's per-update datapath cost; memory ports, fanout and
+clock closure are silicon questions this number does not answer.) At 8 or
+fewer lanes the chromatic schedule is the better fabric — same speedup, no
+double buffer, provably unchanged dynamics. Past 8 lanes the synchronous
+fabric wins, and its extra state cost is 3 bits per node of double buffer.
+
+**What failed on the way, recorded.** (i) The first self-check asserted
+that a 4-sweep schedule cannot solve — and FAILED, correctly: a cold quench
+from a random start solves the cascade with p ≈ 0.05. Unlikely is not
+unreachable; the check now uses a 0-sweep schedule (solve probability
+~1.4e-7). (ii) Adversarial review caught the greedy coloring leaving an
+artifact ninth class on the cascade (χ = 8), which would have understated
+the chromatic ceiling by 12.5% and misattributed a heuristic's limit to the
+landscape; the coloring is now exact at the clique bound (DSatur
+backtracking, deterministic, greedy fallback). (iii) The same review caught
+TTS minima landing on the ladder's edge unflagged; the ladder now reaches
+down to 32 sweeps (one sweep per ROM plateau), minima are location-flagged,
+and in the recorded run all four are interior.
+
+Scope: one cascade instance (seed 13), 400 dynamics seeds per point,
+p = 0.99, architectural slot units; the synchronous schedule's ×1.29 sweep
+penalty is a point estimate inside overlapping bands; ceiling tables for
+the predict and escape families are graph properties only — their dynamics
+under parallel schedules were not run.
+
+---
+
+## Experiment 59 — the engine on silicon, byte-exact
+
+Level-2, version A, completed: the Collective-State cell of
+`docs/CELL_SPEC.md` running on an EP4CE6E22C8N and reporting over the board's
+own serial link.
+
+    BOARD: NSPC 1fff D 4444444444444444555555555555555555555555666666665555555544444444
+    GOLD:  NSPC 1fff D 4444444444444444555555555555555555555555666666665555555544444444
+    EXACT MATCH: hardware == C++ reference
+
+Sweep `1fff` = 8191 (the last), `D` = done, then all 64 node states. Byte for
+byte identical to the C++ reference, reproduced three times with 37 identical
+frames in a single capture window. Resources: 1,339 logic elements (21%),
+93,304 memory bits (34%), 9.0 ns of setup slack at 12.5 MHz (a 50 MHz
+oscillator divided by four).
+
+**What hardware proved that simulation could not.** Two genuine
+simulation-versus-silicon divergences were found only by running on the chip,
+and either would have made the design silently wrong:
+
+1. **M9K memories read synchronously.** A Verilog `reg` array reads
+   combinationally in simulation and becomes a synchronous block on the FPGA,
+   whose data arrives a cycle late. The FSM consumed memory data in the cycle
+   it issued the address. Fixed by forcing `state_q` and `csr_row` into logic
+   and reading `csr_ent`/`rom` through registers with wait states — and
+   bit-for-bit equivalence in simulation survived the rewrite (0 of 64).
+2. **The PRNG multiply misses timing at the oscillator rate.** The 64x64
+   xorshift multiply needs ~20 ns; at the full 50 MHz the design misses setup
+   by 10.7 ns. Timing analysis, not simulation, is what shows this. The engine
+   now runs on a divide-by-4.
+
+So the claim that closes level 2 is stronger than the simulation claim it
+rests on: the collective-transition mechanism is not an artifact of floating
+point, of a language, of a simulator's memory semantics, or of ideal timing.
+It survives registers, LUTs, M9K blocks, a real oscillator and a configuration
+flash, and produces the identical answer.
+
+**A methodological lesson worth more than the result.** Three measurements of
+this board were confidently wrong before they were right: the UART pin
+(`PIN_33`, actually `PIN_11`), the oscillator (25 MHz, actually 50), and once
+"every clock pin is dead". All three came from a transmitter sending UART
+frames back to back with no idle time. A gapless bit stream lets the receiver
+lock onto any bit boundary and onto aliased baud rates, so it returns a
+stable, repeatable, plausible byte that is a *rotation* of the truth —
+repeatability without correctness. The cure was to give the frame its own
+delimiters (`P<hh>\r\n`), after which the answer is either readable or
+obviously garbage. Recorded as a trap in `hw/cyclone4/BOARD_NOTES.md`
+alongside the two others this board taught us.
+
+**Scope.** One instance (64 nodes, 484 CSR entries, 8192 sweeps), one seed,
+one board. No performance claim is made: version A is a correctness vehicle.
+Throughput, power, and parallel scaling belong to version B.

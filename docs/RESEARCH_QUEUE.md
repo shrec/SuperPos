@@ -40,13 +40,36 @@ part of this queue and added new items. Current standing:
 - **Q-G. The prior-art residual** (PRIOR_ART.md risks 1–2):
   forward-citation enumeration of the two cutwidth papers and the Cummins
   thesis. Until done, novelty phrasing stays "not found".
-- **Q-J. Version B, the parallel fabric** (from exp 57): fused `(J, Δs)`
-  LUT to remove the multiply; two-phase or checkerboard update to remove the
-  write race; several node engines in parallel; the per-cluster causal
-  corrector in RTL. Measure node-updates/s, edges/s, collective
-  transitions/s, power, and cost per useful collective transition against
-  the CPU reference — plus the qualitative repeat of the barrier family on
-  real hardware.
+- **Q-J. Version B, the parallel fabric** (from exp 57): the simulation leg
+  is CLOSED by exp 58 — the schedule question is answered before any
+  parallel RTL exists. Measured (400 seeds, RTL-anchored cell): the
+  mechanism is schedule-robust; the chain-preserving chromatic fabric caps
+  at `n/χ` (exactly 8× on the cascade, χ forced by the complete-8
+  interiors); the synchronous double-buffered fabric loses only ×1.29 in
+  sweeps (point estimate) and predicts `A_hw ≈ 49× [23, 107]` at 64 lanes;
+  per-lane RNG streams are licensed; TTS is restart-dominated (optimum
+  256–512 sweeps), so the fabric needs an on-chip restart harness. What
+  remains is the RTL leg: fused `(J, Δs)` LUT to remove the multiply, the
+  synchronous double-buffered engine array with per-lane splitmix64-seeded
+  xorshift64* streams, the restart/success-detect harness, the per-cluster
+  causal corrector, then node-updates/s, power, and cost per useful
+  collective transition measured on the chip against the CPU reference.
+  Falsified for the prediction if the silicon fabric's TTS ratio to
+  version A lands outside the recorded `A_hw` bands at equal `P_solve`.
+  The measurement rules are frozen in `VERSION_B_PROTOCOL.md`: chromatic
+  first (bit-exact equivalence against the C++ chromatic reference, then
+  the clock ratio); the synchronous fabric is a solver variant measured
+  only end-to-end against CPU-best pinned at measurement time; the
+  restart/TTS harness lives on the chip.
+- **Q-L. The interaction ISA** (new, from the exp-58 discussion): candidate
+  channels beyond phase — distance coupling, orientation/visibility,
+  polarity, inertia — searched in software under the binding gate of
+  `INTERACTION_ISA_GATE.md`: equal-bit null (`q' = q·2^b`), five-entry
+  cost ledger, separable-kernel default, lifting before native
+  higher-order primitives, programmable MODE-unit only after two
+  independent survivors. Each channel is an experiment with a
+  falsification stage; a channel that cannot beat plain resolution at
+  equal bits is discarded regardless of what it improves in isolation.
 - **Q-K. Board bring-up** (from exp 57): Quartus Prime Lite with Cyclone IV
   E support, a USB-Blaster driver, and the exact part number. The CH340 on
   COM3 is a UART, not a programmer.

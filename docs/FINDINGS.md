@@ -155,7 +155,32 @@ produced plausible-but-wrong dynamics was caught only by the bit-for-bit
 comparison. Board bring-up is blocked on a JTAG programmer and Quartus, not
 on the design.
 
-### 13. The early projection-code results (experiments 01–09)
+### 13. The parallel fabric, simulated before built (exp 58)
+Version B's question — does parallel update change the algorithm? — was
+answered in simulation on the RTL-anchored integer cell. The mechanism is
+schedule-robust: chromatic (provably the same Metropolis family,
+Prop 6.9) and fully-synchronous (a different dynamics) update both carry
+the cascade within binomial noise of the sequential reference across a
+2048× range of schedule lengths, at 400 seeds. The chain-preserving fabric
+is capped by the graph, not the silicon, at `n/χ` — exactly 8× on the
+cascade family (χ = 8, forced by the complete-8 cluster interiors); only
+the synchronous fabric passes it, paying ×1.29 in sweeps (point estimate)
+for an 8× lane advantage: predicted architectural speedup **49.5×
+[22.9, 106.7] at 64 lanes**. TTS is restart-dominated (optimum at 256–512
+sweeps, per-run solve 5–10%), so version B's harness is a restart engine
+first. Per-lane RNG streams are licensed: partitioning is
+measurement-invisible.
+
+### 14. Byte-exact on silicon (exp 59, `hw/cyclone4/`)
+The engine runs on an EP4CE6E22C8N and its output matches the C++ reference
+byte for byte — 64 node states, sweep 8191, three reproductions, 37 identical
+frames. Reaching it required fixing two divergences no simulation can show:
+synchronous M9K read latency, and a 10.7 ns setup violation on the PRNG
+multiply at the oscillator rate. The mechanism is therefore not an artifact of
+floating point, language, simulator memory semantics or ideal timing. No
+performance claim: version A is a correctness vehicle.
+
+### 15. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.
@@ -214,6 +239,8 @@ in the log and the README.
 | `RESULTS.md` | chronological log, retractions in place |
 | `FINDINGS.md` | this file — current state |
 | `MEASUREMENT_STANDARD.md` | the eight rules and the pre-run checklist |
+| `VERSION_B_PROTOCOL.md` | the frozen fabric-measurement rules: chromatic first, equivalence before timing, on-chip harness |
+| `INTERACTION_ISA_GATE.md` | the binding gate for new interaction channels: equal-bit null, cost ledger, lifting rule |
 | `RELATIONAL_COMPUTATION.md` | the exp 42–44 law, consolidated |
 | `QUANTUM_CORRESPONDENCE.md` | the quantum dictionary, exact/partial/absent, with corrections |
 | `ADVANTAGE_MAP.md` | advantages, bridges, and their statuses |
@@ -221,4 +248,4 @@ in the log and the README.
 | `MATHEMATICS.md` | the formal layer: numbered propositions, measured facts, conjectures; owns the notation table |
 | `DOCUMENTATION_STANDARD.md` | the four-layer rule and the three statement classes |
 | `PRIOR_ART.md` | the adversarial novelty sweep: what is known, the narrow candidate, residual risks |
-| `cpp/` | all compiled experiments; every binary has `--self-check`. Map: exp 39 `nspc_fair_bench`; 40 `nspc_projection_kernel.cu`; 41 `nspc_weighted_dynamics`; 42/42b `nspc_relational_bench`; 43/44 `nspc_barrier_mechanism` (`--scan/--discover/--phase/--cutwidth`); 45–52 `nspc_multicluster` (`--predict/--cascade/--stall/--bits/--qscan/--datapath/--timing/--bisect`) |
+| `cpp/` | all compiled experiments; every binary has `--self-check`. Map: exp 39 `nspc_fair_bench`; 40 `nspc_projection_kernel.cu`; 41 `nspc_weighted_dynamics`; 42/42b `nspc_relational_bench`; 43/44 `nspc_barrier_mechanism` (`--scan/--discover/--phase/--cutwidth`); 45–52 `nspc_multicluster` (`--predict/--cascade/--stall/--bits/--qscan/--datapath/--timing/--bisect`); 58 `nspc_parallel_fabric` (`--self-check/--ceiling/--schedulers`) |
