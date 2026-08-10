@@ -185,9 +185,18 @@ struct Landscape {
     std::vector<double> lambda2;
 };
 
+struct ClusterTrace {
+    // per cluster: integrated |torque|/k (the dynamic budget Y_eff of
+    // Conjecture 5.4), mean and min circular concentration R after burn-in,
+    // and whether the cluster ended flipped.
+    std::vector<double> y_eff, r_mean, r_min;
+    std::vector<int> flipped;
+};
+
 static void relationalRun(const Landscape& L, int steps0, unsigned long long seed,
                           std::vector<signed char>& out,
-                          std::vector<std::vector<int>>* flip_step) {
+                          std::vector<std::vector<int>>* flip_step,
+                          int qbits = 0, ClusterTrace* trace = nullptr) {
     const Graph& g = L.g;
     Rng rng(seed);
     std::vector<double> th((size_t)g.n), fresh((size_t)g.n);
@@ -202,6 +211,11 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
     const double ks_max = 1.5, t_hot = 0.8, t_cold = 0.01;
     const double dt = std::min(0.1, 1.5 / (2.0 * ks_max + degree_w));
     const int steps = (int)std::lround(steps0 * 0.1 / dt);
+    // Phase quantization emulating a B-bit phase register: the state is
+    // snapped to the grid after every update. Arithmetic stays double, so
+    // this isolates STATE precision; table precision was measured separately
+    // (experiment 42's packed solver, 16-bit state + 4096-entry LUT).
+    const double qstep = qbits > 0 ? (2.0 * M_PI) / (double)(1u << qbits) : 0.0;
 
     const int m = (int)L.members.size();
     std::vector<int> sign((size_t)m, 0);
@@ -223,6 +237,25 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
             fresh[v] = th[v] + dt * torque + std::sqrt(2.0 * temp * dt) * rng.normal();
         }
         std::swap(th, fresh);
+        if (qbits > 0)
+            for (int v = 0; v < g.n; ++v)
+                th[v] = qstep * std::round(th[v] / qstep);
+        if (trace && step >= steps / 8) {
+            const int m2 = (int)L.members.size();
+            for (int c = 0; c < m2; ++c) {
+                double torque_c = 0.0, sx = 0.0, sy = 0.0;
+                for (int v : L.members[c]) {
+                    for (int k = g.row[v]; k < g.row[v + 1]; ++k)
+                        if (L.cluster_of[g.adj_v[k]] != c)
+                            torque_c += g.adj_j[k] * std::sin(th[g.adj_v[k]] - th[v]);
+                    sx += std::cos(th[v]); sy += std::sin(th[v]);
+                }
+                const double r = std::sqrt(sx * sx + sy * sy) / L.members[c].size();
+                trace->y_eff[c] += std::fabs(torque_c) * dt / L.members[c].size();
+                trace->r_mean[c] += r;
+                trace->r_min[c] = std::min(trace->r_min[c], r);
+            }
+        }
         if (flip_step) {
             for (int c = 0; c < m; ++c) {
                 int total = 0;
@@ -236,6 +269,16 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
         }
     }
     for (int v = 0; v < g.n; ++v) out[v] = std::cos(th[v]) >= 0.0 ? 1 : -1;
+    if (trace) {
+        const int m2 = (int)L.members.size();
+        const double samples = std::max(1.0, (double)(steps - steps / 8));
+        for (int c = 0; c < m2; ++c) {
+            trace->r_mean[c] /= samples;
+            int total = 0;
+            for (int v : L.members[c]) total += out[v];
+            trace->flipped[c] = total < 0;
+        }
+    }
 }
 
 // Binary anneal with fields, tuned schedule from experiment 42.
@@ -439,15 +482,104 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, predict = false, cascade = false;
+    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false;
     int seeds = 25;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
         else if (!std::strcmp(argv[i], "--predict")) predict = true;
         else if (!std::strcmp(argv[i], "--cascade")) cascade = true;
+        else if (!std::strcmp(argv[i], "--stall")) stall = true;
+        else if (!std::strcmp(argv[i], "--bits")) bits_mode = true;
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
     }
     if (check) return selfCheck();
+
+
+    if (stall) {
+        // Why do cascades stall? Conjecture 5.4: the dynamic budget
+        // Y_eff = (1/k) int |tau_C| dt and the rigidity history R_C(t)
+        // separate stalled from flipped clusters. Falsified if they do not.
+        Landscape L = makeCascadeLandscape(13ull);
+        const int m = (int)L.members.size();
+        std::vector<double> yeff_flipped, yeff_stalled, rmin_flipped, rmin_stalled;
+        int completed = 0;
+        for (int seed = 0; seed < seeds; ++seed) {
+            ClusterTrace tr;
+            tr.y_eff.assign((size_t)m, 0.0);
+            tr.r_mean.assign((size_t)m, 0.0);
+            tr.r_min.assign((size_t)m, 1.0);
+            tr.flipped.assign((size_t)m, 0);
+            std::vector<signed char> s;
+            relationalRun(L, 8192, 500ull + seed, s, nullptr, 0, &tr);
+            bool all = true;
+            for (int c = 0; c < m; ++c) all = all && tr.flipped[c];
+            if (all) ++completed;
+            for (int c = 1; c < m; ++c) {           // cluster 0 is field-driven
+                if (tr.flipped[c]) { yeff_flipped.push_back(tr.y_eff[c]);
+                                     rmin_flipped.push_back(tr.r_min[c]); }
+                else               { yeff_stalled.push_back(tr.y_eff[c]);
+                                     rmin_stalled.push_back(tr.r_min[c]); }
+            }
+        }
+        auto med = [](std::vector<double> v) {
+            if (v.empty()) return -1.0;
+            std::sort(v.begin(), v.end());
+            return v[v.size() / 2];
+        };
+        std::printf("completed,%d,of,%d\n", completed, seeds);
+        std::printf("group,count,median_Y_eff,median_R_min\n");
+        std::printf("flipped,%zu,%.3f,%.3f\n", yeff_flipped.size(),
+                    med(yeff_flipped), med(rmin_flipped));
+        std::printf("stalled,%zu,%.3f,%.3f\n", yeff_stalled.size(),
+                    med(yeff_stalled), med(rmin_stalled));
+        return 0;
+    }
+
+    if (bits_mode) {
+        // Precision collapse: state quantized to B bits of phase. Three
+        // observables per B: cascade completion, discovery contrast
+        // (R_clusters - R_random proxy: mean concentration of planted
+        // clusters in the predict landscape at the shortest schedule),
+        // and per-cluster resolution on the predict landscape.
+        std::printf("bits,cascade_completed,of,predict_mean_correct,mean_R\n");
+        for (int qb : {16, 12, 10, 8, 6, 4}) {
+            Landscape LC = makeCascadeLandscape(13ull);
+            const int mc = (int)LC.members.size();
+            int completed = 0;
+            for (int seed = 0; seed < seeds; ++seed) {
+                std::vector<signed char> s;
+                relationalRun(LC, 8192, 500ull + seed, s, nullptr, qb, nullptr);
+                bool all = true;
+                for (int c = 0; c < mc; ++c) {
+                    int total = 0;
+                    for (int v : LC.members[c]) total += s[v];
+                    all = all && total < 0;
+                }
+                if (all) ++completed;
+            }
+            Landscape LP = makePredictLandscape(11ull);
+            const int mp = (int)LP.members.size();
+            std::vector<Resolution> acc((size_t)mp);
+            double mean_r = 0.0;
+            long long r_count = 0;
+            for (int seed = 0; seed < 10; ++seed) {
+                ClusterTrace tr;
+                tr.y_eff.assign((size_t)mp, 0.0);
+                tr.r_mean.assign((size_t)mp, 0.0);
+                tr.r_min.assign((size_t)mp, 1.0);
+                tr.flipped.assign((size_t)mp, 0);
+                std::vector<signed char> s;
+                relationalRun(LP, 8192, 900ull + seed, s, nullptr, qb, &tr);
+                scorePredict(LP, s, acc);
+                for (int c = 0; c < mp; ++c) { mean_r += tr.r_mean[c]; ++r_count; }
+            }
+            double mean_correct = 0.0;
+            for (int c = 0; c < mp; ++c) mean_correct += acc[c].correct / 10.0 / mp;
+            std::printf("%d,%d,%d,%.3f,%.3f\n", qb, completed, seeds,
+                        mean_correct, mean_r / std::max(1LL, r_count));
+        }
+        return 0;
+    }
 
     if (predict) {
         // Per-cluster resolution vs the cluster's own invariants, three

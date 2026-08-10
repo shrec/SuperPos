@@ -1,0 +1,225 @@
+# Mathematics of the projection register and relational computation
+
+The formal layer required by `DOCUMENTATION_STANDARD.md`. Statements carry one
+of three statuses: **Proposition** (proved here), **Measured fact** (empirical,
+with experiment number and scope), **Conjecture** (falsifiable, partially
+tested). Experiments live in `cpp/`; the chronological record is `RESULTS.md`.
+
+## 0. Notation
+
+| symbol | meaning |
+|---|---|
+| `S²` | unit sphere of directions in `R³` |
+| `R ∈ SO(3)` | orientation of a body |
+| `v ∈ S²` | observation direction |
+| `n̂` | face/axis unit vector of a body |
+| `G_C = (C, E_C)` | internal graph of a cluster, `k = |C|` |
+| `L` | unweighted graph Laplacian of `G_C` |
+| `λ₂` | second-smallest eigenvalue of `L` (algebraic connectivity) |
+| `cw(G)` | cutwidth: `min_π max_m |{(i,j) ∈ E : π(i) ≤ m < π(j)}|` |
+| `W_int, W_b` | internal / boundary coupling magnitudes (integers here) |
+| `b` | number of boundary edges of a cluster |
+| `H(s)` | Ising energy `Σ_{(i,j)∈E} J_ij s_i s_j + Σ_i h_i s_i`, `s_i ∈ {±1}` |
+| `E_cpl(θ)` | coupling energy `Σ_{(i,j)∈E} J_ij cos(θ_i − θ_j) + Σ_i h_i cos θ_i` |
+| `K_s` | SHIL pinning coefficient (term `−(K_s/2) Σ cos 2θ_i`) |
+| `T_sim` | simulated time, `steps × dt` at reference `dt = 0.1` |
+| `B` | escape barrier, Definition 4.2 |
+
+---
+
+## 1. The register
+
+**Definition 1.1 (body, reading).** A body is a finite set of faces
+`{(n̂_f, a_f, ℓ_f)}` — outward unit normal, area, label — with orientation
+`R ∈ SO(3)`. The reading along `v ∈ S²` is
+
+    read(R, v) = argmax_ℓ Σ_{f: ℓ_f = ℓ} a_f · max(0, ⟨R n̂_f, v⟩).
+
+**Proposition 1.2 (relational invariance).** For any `Q ∈ SO(3)`,
+`read(QR, Qv) = read(R, v)`. *Proof.* `⟨QRn̂, Qv⟩ = ⟨Rn̂, v⟩` since `Q` is
+orthogonal; the argmax is unchanged. ∎ (Verified numerically, register
+self-check.)
+
+**Proposition 1.3 (coin threshold).** For a cylinder of radius `r`,
+half-thickness `h`, with the rim carrying one label: the face label is read
+iff the tilt `ϑ` of the axis against `v` satisfies `tan ϑ < πr/4h`;
+equivalently the neutral (rim) region of the sphere has measure
+`1/√(1+(πr/4h)²)` in `|cos ϑ|`. *Proof.* Projected areas: face
+`πr² cos ϑ`, rim `4rh sin ϑ`; equate. ∎ (Measured to 0.01 at four aspect
+ratios.)
+
+**Measured fact 1.4 (single-qubit layer).** With amplitudes
+`α = cos(ϑ/2)`, `β = e^{iφ} sin(ϑ/2)` assigned to (axis, reading direction):
+Born rule `P(+) = (1+⟨n̂,v⟩)/2` exact to 3×10⁻¹⁶; `HH|0⟩ = |0⟩` at
+`P = 1.000000`; CHSH over product states converges to 2 from below
+(1.7308 → 1.9875 over settings grids 20→160) and never exceeds it.
+(Register, `--amplitude-check`.)
+
+## 2. Capacity
+
+**Proposition 2.1 (cell counting).** `N` bodies with `d` labels each induce
+a partition of `S²` by `O(Nd)` closed reading-boundary curves; a curve
+arrangement with pairwise-bounded intersections yields `O((Nd)²)` cells, so
+the single-direction word map `v ↦ (read_1(v),…,read_N(v))` has image size
+`O((Nd)²)`. With `κ` independent directions the joint image size is the
+product, `capacity(κ) = capacity(1)^κ`. (Measured: `N^1.97` growth; stereo
+477 vs mono² = 484 at `N = 2`.)
+
+**Proposition 2.2 (information bound).** A single body read along `D`
+directions has its axis localized to one cell of an arrangement of `2D`
+small circles on `S²`, hence at most `4D² − 4D + 2` cells: extractable
+information per body is `O(log D)` bits, never `3^D`. *Corollary.* The
+exponential in Proposition 2.1 is image size (useful when readings are
+consumed as functions), not storage. ∎
+
+## 3. The two energies
+
+**Definition 3.1.** `H(s)` on `s ∈ {±1}^n`; `E_cpl(θ)` on `θ ∈ [0,2π)^n`
+(notation table). Binarization: `s_i = sign(cos θ_i)` with the tie broken to
+`+1`.
+
+**Proposition 3.2 (commensurability).** If every `θ_i ∈ {0, π}` then
+`E_cpl(θ) = H(s(θ))`. *Proof.* `cos(θ_i − θ_j) = s_i s_j`,
+`cos θ_i = s_i`. ∎ Barriers measured on `E_cpl` and on `H` are therefore on
+one scale.
+
+## 4. Barriers
+
+**Definition 4.1 (escape instance).** Two clusters with internal graph
+`G_C`, internal couplings `−W_int`, joined by `b` edges of `+W_b`. Trap:
+both clusters aligned. Ground: opposite.
+
+**Definition 4.2 (barrier).** Along a trajectory `(S_t)` that first reaches
+the ground energy at time `t*`: `B = max_{t ≤ t*} E(S_t) − E(S_0)`, with
+`E = H` for discrete states and `E = E_cpl` for phases.
+
+**Proposition 4.3 (discrete volume barrier, complete cluster).** Any
+single-flip path flipping `C` with `G_C = K_k` passes a state with
+`m = ⌊k/2⌋` flipped spins, at internal energy `2W_int·m(k−m)` above the
+trap; hence `B ≥ W_int·k²/2 − O(bW_b + k)`. *Proof.* Internal broken pairs
+after `m` flips number exactly `m(k−m)`; each broken edge costs `2W_int`;
+the boundary can offset at most `2bW_b` and ordering cannot avoid the
+midpoint. ∎ (Measured: 30 vs predicted 32 at `k=8, W=1`; no escapes at
+`k ≥ 16` — exp 43.)
+
+**Measured fact 4.4 (discrete barrier tracks cutwidth).** Across five
+topologies, measured `B` is monotone in the greedy cutwidth estimate, with
+`B/(2W·cw) ∈ [0.5, 1.4]`; rings sit at `B = 2W·cw(C_k)/2 = 2W` flat in `k`.
+The prefactor is schedule-dependent; cutwidth is the complexity variable,
+not an exact law. (Exp 44, `--cutwidth`.)
+
+**Proposition 4.5 (zero mode).** Let `θ_i = φ` for all `i ∈ C` (rigid
+rotation). Internal energy is invariant: for the linearization
+`ΔE_int ≈ (W_int/2)·δᵀLδ` about a synchronized cluster, the rigid mode
+`δ = c·1` satisfies `L·1 = 0`. The cheapest deformation costs `W_int·λ₂`
+per unit norm. *Proof.* Standard Laplacian facts; the quadratic form of
+`Σ (1−cos(δ_i−δ_j))` about 0 is `δᵀLδ/2`. ∎
+
+**Proposition 4.6 (the trap is a ridge).** Along the rigid mode `φ` of the
+wrong cluster, `E_cpl(φ) = const + bW_b cos φ` (boundary edges only), which
+is *maximal* at the trap `φ = 0` and decreases monotonically to the ground
+at `φ = π`. Hence the continuous barrier along this path is `0` at
+`K_s = 0`. *Proof.* Internal terms constant by Prop 4.5; each boundary
+antiferro edge contributes `W_b cos φ` up to the (bounded) offsets of the
+attachment nodes. ∎ (Measured: `B_rel = 0.25–3` across all `k ≤ 16` and
+`W_int ≤ 4` — exp 43.)
+
+**Proposition 4.7 (SHIL restores a volume term).** With pinning on, the
+rigid rotation costs `E_pin(φ) = (K_s k/2)(1 − cos 2φ)`, linear in `k`.
+Hence the barrier-free path exists only while `K_s` is small — the reason
+the `K_s` ramp must start at zero. ∎
+
+## 5. The two invariants and the phase diagram
+
+**Definition 5.1.**
+
+    X = W_int · λ₂(G_C) / W_b        (static rigidity ratio)
+    Y = T_sim · b · W_b / k          (static rotation-time budget)
+
+Motivation: the boundary shear deforming the cluster is `O(W_b)` per
+attachment node against restoring stiffness `W_int λ₂` (Prop 4.5); the
+rigid-mode angular velocity under boundary torque is `O(bW_b/k)`, so the
+rotation time is `O(k/(bW_b))`.
+
+**Measured fact 5.2 (collapse, isolated escapes).** Over five topologies
+(complete, ring, random 4-regular, dumbbell, grid), `k ∈ {8..36}`,
+`W_int ∈ {1,2,4}`, `W_b ∈ {1,2}`, `b ∈ {2,4}`, `T` over 16×: at fixed
+`(k, Y)` escape probability is monotone in `X` across all topologies
+(including the dumbbell, whose whole-cluster `λ₂` is low); at large `X` a
+single threshold band `Y* ∈ [51, 205]` covers all `k`; at small `X`,
+required `Y` grows smoothly — softness is a time multiplier, not a wall.
+Resolution: 4× grid in `Y`, 25 seeds per cell. (Exp 44, `--phase`.)
+
+**Measured fact 5.3 (interacting landscapes blur the static law).** On a
+ten-cluster heterogeneous ring: the time-response signature survives
+(schedule lifts low-`X` clusters most: rings 0.52 → 0.96), binary's
+per-cluster failures are schedule-independent (frozen at 0.44–0.52), but
+identical-`X` clusters resolve at rates differing by up to 0.28 depending
+on neighbor state. (Exp 45, `--predict`.)
+
+**Conjecture 5.4 (dynamic invariants).** Define the instantaneous boundary
+torque and effective budget of cluster `C`:
+
+    τ_C(t) = Σ_{i∈C, j∉C} J_ij sin(θ_j − θ_i),
+    Y_eff(C) = (1/k) ∫ |τ_C(t)| dt,
+    X_eff(t) = W_int λ₂ / |boundary forcing(t)|.
+
+Claim: in interacting landscapes, per-cluster outcomes (including cascade
+stalls) are predicted by `(X_eff, Y_eff)` where the static `(X, Y)` blur.
+Falsified if stalled and non-stalled clusters have indistinguishable
+`Y_eff` and rigidity histories.
+
+*Status (exp 45b, first test): the operationalization via `∫|τ_C|dt` and
+`min R_C` FAILED to separate stalled from flipped clusters (medians 34.8
+vs 35.5 and 0.869 vs 0.874 over 43/132 cluster-runs).* The unsigned-torque
+integral is dominated by thermal fluctuation, not coherent drive. The
+conjecture remains open under a sharper statistic — the signed torque
+projected on the rotation direction, or its low-frequency component — and
+is falsified as first operationalized. Recorded per
+`DOCUMENTATION_STANDARD.md`: a negative test is not deleted, it is the
+current state of the conjecture.
+
+## 6. Sequential collective computation
+
+**Definition 6.1 (cascade instance).** A chain of `m` clusters, internal
+`−W_int`, consecutive clusters joined by `f` ferromagnetic edges, a local
+field `h` on cluster 0 only, all clusters planted against the field.
+
+**Measured fact 6.2.** For `m = 8`, `K_8` clusters, `f = 2`, `h = 3`: every
+single flip strictly raises `H` (enumerated), and binary completes 0/25;
+the phase dynamics completes 16/25 with cluster last-flip times forming a
+temporally ordered front from the anchored end (medians
+0, 202, 368, 469, 428, 412, 618, 699), with concurrent mid-chain
+nucleation. Discovery, construction and execution of each collective move
+occur within one dynamics. (Exp 45, `--cascade`.)
+
+**Measured fact 6.4 (precision floor below 4 bits).** Quantizing the phase
+state to `B` bits after every update leaves the mechanism intact down to
+`B = 4` (sixteen phase levels): cascade completion 16, 16, 16, 15, 15, 18
+of 25 for `B = 16, 12, 10, 8, 6, 4`; landscape resolution 0.80–0.86 flat;
+cluster coherence `R ≈ 0.944–0.956` flat. Scope: state quantization only —
+arithmetic in double; table precision separately measured at 16 bits
+(exp 42 packed). The zero-mode escape is not a precision phenomenon.
+(Exp 46, `--bits`.)
+
+**Measured fact 6.3 (emergent coordinates).** On irregular instances
+(cluster sizes 4–16, ragged connectivity, hierarchical weakly-bound
+subclusters), the circular concentration over planted clusters reaches
+`R = 0.87–0.96` against a matched-random null of `0.26–0.37` at every
+checkpoint, with nothing but the couplings supplied. (Exp 43,
+`--discover`.)
+
+## 7. Open formal problems
+
+1. Prove the collapse of Measured fact 5.2 for a model family (e.g. exact
+   escape-time asymptotics for the rigid mode with Langevin noise:
+   Kramers-type analysis on the `φ` coordinate with potential
+   `bW_b cos φ + (K_s(t) k/2)(1−cos 2φ)`).
+2. Sharpen Prop 4.3 to arbitrary `G_C`: is
+   `B = 2W_int·cw(G_C) − Θ(bW_b)` tight for optimal orderings, and which
+   schedules realize it?
+3. Characterize the spin-wave failure of floppy clusters: predicted
+   threshold from the dispersion of `C_k` (`λ₂ ≈ 4π²/k²`) against the
+   `K_s` ramp rate.
+4. The precision floor: at what phase resolution does the ridge of Prop 4.6
+   disappear into quantization noise? (Under test: exp 46.)

@@ -2153,3 +2153,56 @@ and whether its local X/Y predicts it) is not yet broken down. The
 cluster-move binary baseline (Q-A) remains the open comparison, now with the
 cost decomposition named in the queue: discovery + construction + execution,
 because in the relational dynamics these three are one process.
+
+---
+
+## Experiment 45b — why cascades stall: the first dynamic-invariant test fails
+
+Conjecture 5.4 (MATHEMATICS.md) proposed that the static (X, Y) law's blur
+in interacting landscapes is repaired by dynamic invariants: the effective
+budget Y_eff = (1/k) int |tau_C(t)| dt and the rigidity history R_C(t),
+predicting which cluster stalls a cascade.
+
+Measured, 25 cascade runs with full per-cluster instrumentation:
+
+| group | count | median Y_eff | median R_min |
+|---|---:|---:|---:|
+| flipped clusters | 132 | 35.5 | 0.874 |
+| stalled clusters | 43 | 34.8 | 0.869 |
+
+**Indistinguishable.** The unsigned-torque integral is dominated by thermal
+fluctuation — a stalled cluster receives as much |torque| as a flipping one;
+what it lacks is coherent, directional, low-frequency drive, which this
+statistic cannot see. The conjecture's first operationalization is
+falsified and recorded as such in MATHEMATICS.md; the sharper statistic
+(signed torque projected on the rotation coordinate) is the named next
+attempt. Per the documentation standard: the negative test IS the current
+state of the conjecture.
+
+---
+
+## Experiment 46 — precision collapse: the mechanism survives 4-bit phases
+
+Phase state quantized to B bits after every update (arithmetic in double;
+table precision separately established at 16 bits by exp 42's packed
+solver). Three observables at once:
+
+| bits | cascade completed /25 | landscape resolution | cluster coherence R |
+|---:|---:|---:|---:|
+| 16 | 16 | 0.86 | 0.951 |
+| 12 | 16 | 0.84 | 0.956 |
+| 10 | 16 | 0.83 | 0.954 |
+| 8 | 15 | 0.86 | 0.952 |
+| 6 | 15 | 0.80 | 0.956 |
+| 4 | 18 | 0.84 | 0.944 |
+
+**Flat to 4 bits — sixteen phase levels.** Collective escape, sequential
+cascades, coordinate discovery: none of it is a precision phenomenon. The
+zero-mode path is a topological feature of the continuous representation,
+not a numerical one, and it survives a phase register with sixteen states.
+
+The hardware primitive of RELATIONAL_COMPUTATION.md is updated accordingly:
+the earlier "16 bits suffice" upper bound falls to "4 bits suffice, in the
+measured regime, for state" — with the honest scope that a full 4-bit
+datapath (quantized arithmetic and noise, not only state) is the remaining
+step between this number and a hardware cost model.

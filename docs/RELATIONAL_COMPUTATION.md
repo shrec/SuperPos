@@ -105,11 +105,31 @@ solver throughout).
   one dynamics, while the binary side needs them designed in per problem.
   Pricing that difference against a generic-cluster-discovery binary solver
   is the top open item.
-- Prior art, acknowledged: the physical device family is Ewing (1890),
-  artificial spin ice, p-bits; the algorithmic frame is the oscillator Ising
-  machine. What this repository adds is the measured mechanism (volume →
-  boundary), the two-invariant phase diagram, the discovery measurement, and
-  the 16-bit sufficiency result.
+- Prior art, acknowledged and positioned precisely (an adversarial literature
+  sweep is recorded in `PRIOR_ART.md`):
+  - the physical device family is Ewing (1890), artificial spin ice, p-bits;
+    the algorithmic frame is the oscillator Ising machine;
+  - **"continuous/higher-dimensional spin spaces soften Ising barriers" is
+    KNOWN** and cannot be claimed: dimensional annealing in the
+    Multidimensional Hyperspin Machine (arXiv:2203.16190), the Vector Ising
+    Spin Annealer (arXiv:2403.16608), CoVeGA (arXiv:2411.02010), and
+    XY→Ising transition annealing in coherent Ising machines (Sci. Rep.,
+    2026) all rest on exactly that observation;
+  - **"single-flip barrier ↔ cutwidth" is KNOWN** on the discrete side
+    (energy-barrier minimization formulated as a minimal-cutwidth problem,
+    ~2005 line of work);
+  - **"λ₂ governs cluster cohesiveness" is KNOWN** in Kuramoto
+    synchronization, closest in Partial Phase Cohesiveness in networks of
+    Kuramoto oscillator networks (arXiv:1906.01065).
+
+  The novelty candidate is therefore narrow, and it is this and only this:
+  **the dual, representation-dependent barrier law for the same transition —
+  cutwidth on the discrete side, the (X, Y) spectral-rigidity/time collapse
+  on the continuous side — stated together as a predictive regime map.**
+  Difficulty is a property of graph + state-space geometry + move set, with
+  a computable invariant per representation. No paper stating this synthesis
+  has been found as of the recorded sweep; that is a statement about the
+  search, not a proof of absence, and it is scoped in `PRIOR_ART.md`.
 
 ## The hardware primitive this licenses
 
