@@ -3204,3 +3204,72 @@ against the reference variant's 21/400 — this is a different chain, and exp 62
 places its TTS optimum at 512 sweeps rather than 256. At each variant's own
 optimum the wall-clock ratio is 1.71x and `A_hw = 0.527`, the same conclusion
 by a second route.
+
+---
+
+## Experiment 65 - the parity floor was wrong, and why
+
+Experiments 60, 61 and 64 all quote a floor I derived and published: *tying one
+desktop core needs <= 10.05 cycles per class step, the edge fetch alone floors
+a class step at 10 cycles, therefore an EP4CE6 cannot beat one core at any
+architecture.* **The second clause is false**, and the error is instructive
+enough to record as its own entry.
+
+It assumed two things that the lean fabric (exp 64) had already stopped being
+true:
+
+**(a) that every node must fetch all SLOTS entries.** Threshold acceptance
+tests `dE <= cut(t)` against a cutoff of at most 49, so a partial sum can
+decide the outcome before the last slot arrives. The exact condition, with
+signed contributions, needs a bound on what remains:
+
+    R_k = sum over remaining slots of |J| * max|ctab(a) - ctab(b)|
+    REJECT decided if  S_k - R_k >  cut
+    ACCEPT decided if  S_k + R_k <= cut
+
+Measured over a real trajectory (40 seeds, 5,120 node updates): the decision is
+certain at slot 7 for 53.1%, slot 8 for 41.3%, slot 9 for 5.6% - **mean 7.52 of
+10**.
+
+**(b) that the fetch must be one slot per cycle.** It was, but only because
+eleven M9K blocks were spent on the acceptance ROM. Exp 64 freed them; memory
+use is now 3% of the part.
+
+**The honest correction, including one against my own first reading.** Early
+exit is worth much less than the per-node mean suggests, because all P lanes
+share one fetch and the class step ends when the *last* lane is decided - at
+53% per lane the maximum over eight is almost always 8 or 9, so it saves about
+one cycle, not 2.5. The real levers are width and overlap:
+
+| design | class step | A_hw |
+|---|---:|---:|
+| lean fabric, measured (exp 64) | 18.0 | 0.526 |
+| + exact early exit | ~16.5 | ~0.57 |
+| + 2 slots/cycle | 13.0 | 0.73 |
+| + 5 slots/cycle | 10.0 | 0.95 |
+| + 5 slots/cycle and overlapped class steps | **~7.5** | **~1.26** |
+
+    parity needs a class step of <= 9.47 cycles
+
+**Parity is reachable on this part.** Not by the route the floor considered.
+
+**The enabler, which is a third cascade.** A wide fetch multiplies the
+per-cycle arithmetic by the group size: five slots for eight lanes is 40
+contributions per cycle, and 40 multipliers do not fit in a part already at 96%
+logic. But at `q = 8` the cosine difference `ctab(cur +- 1 - sj) - ctab(cur -
+sj)` takes **exactly four values, {-5, -2, +2, +5}** - two bits. So the
+contribution is `eJ*2` or `eJ*5` with a sign, which is a shift and one add. The
+multiply disappears, and the wide fetch becomes affordable.
+
+That is the pattern the owner named: one correct architectural change makes the
+next one free. The LFSR freed the multipliers, which made the dual-accumulate
+trick pointless; threshold acceptance freed eleven memory blocks, which made a
+wide fetch possible; the eight-state cosine table makes the wide fetch's
+arithmetic a shift-add; and only once the fetch is short does the fixed
+five-cycle overhead become worth pipelining away.
+
+**Status, stated plainly.** The vector generator emits the grouped edge table
+(`--vec-wgrp`), the early-exit depth is measured, and the four-valued cosine
+difference is verified. The wide-fetch RTL is **specified but not built**, so
+no silicon number is claimed for it: the `A_hw ~ 1.26` row above is arithmetic,
+not a measurement, and is marked as such until a board run says otherwise.

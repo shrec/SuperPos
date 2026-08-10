@@ -948,7 +948,7 @@ static const Variant LEAN = {Gen::Lfsr32, Acc::Threshold, Step::Random, 512,
                              SeedM::Xor64, "lean"};
 
 static int emitVectors(unsigned long long seed, int sweeps, int runlimit,
-                       bool lean = false) {
+                       bool lean = false, int wgrp = 1) {
     Landscape L = makeCascadeLandscape(13ull);
     Cell cell;
     cell.build(L.g);
@@ -1010,6 +1010,7 @@ static int emitVectors(unsigned long long seed, int sweeps, int runlimit,
         // state, so the board reports a number to check rather than a moving
         // average to agree with.
         std::fprintf(f, "`define RUNLIMIT %d\n", runlimit);
+        std::fprintf(f, "`define WGRP %d\n", wgrp);
         if (lean) std::fprintf(f, "`define LEAN 1\n`define THR %u\n", LEAN.thr);
         // Strict index readout: state d reads DOWN iff q/4 < d < 3q/4, and a
         // cluster is down iff a strict majority of its members are.
@@ -1030,17 +1031,28 @@ static int emitVectors(unsigned long long seed, int sweeps, int runlimit,
         }
         writeHex("fab_nodew.hex", lines);
     }
-    // ---- padded edge table: one line per (class, slot), all lanes, lane P-1 first
+    // ---- padded edge table, grouped WGRP slots to a row.
+    // One row is everything the fabric consumes in one cycle: WGRP slots for
+    // all P lanes. The grouping is what turns the edge fetch from the
+    // bottleneck into two cycles, and it is free only because threshold
+    // acceptance released eleven M9K blocks -- the wide row costs blocks, and
+    // there were none to spend before.
     {
+        if (F.slots % wgrp != 0) {
+            std::fprintf(stderr, "FATAL: slots %d not divisible by group %d\n",
+                         F.slots, wgrp);
+            return 2;
+        }
         std::vector<std::string> lines;
         for (int k = 0; k < F.K; ++k)
-            for (int i = 0; i < F.slots; ++i) {
+            for (int gi = 0; gi < F.slots / wgrp; ++gi) {
                 std::string s;
-                for (int p = F.P - 1; p >= 0; --p) {
-                    std::snprintf(buf, sizeof buf, "%04X",
-                                  F.ent[((size_t)k * F.slots + i) * F.P + p]);
-                    s += buf;
-                }
+                for (int u = wgrp - 1; u >= 0; --u)
+                    for (int p = F.P - 1; p >= 0; --p) {
+                        std::snprintf(buf, sizeof buf, "%04X",
+                            F.ent[((size_t)k * F.slots + gi * wgrp + u) * F.P + p]);
+                        s += buf;
+                    }
                 lines.push_back(s);
             }
         writeHex("fab_edge.hex", lines);
@@ -1141,7 +1153,8 @@ int main(int argc, char** argv) {
     int seeds = 200, vec_sweeps = 8192;
     double burn = 0.0;
     int vec_runs = 400;
-    bool ablate = false, vec_lean = false;
+    bool ablate = false, vec_lean = false, earlyexit = false;
+    int vec_wgrp = 1;
     int solvecount = 0;
     unsigned long long vec_seed = 700ull;
     double p_target = 0.99;
@@ -1152,7 +1165,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--vectors")) vectors = true;
         else if (!std::strcmp(argv[i], "--time")) timing = true;
         else if (!std::strcmp(argv[i], "--ablate")) ablate = true;
+        else if (!std::strcmp(argv[i], "--earlyexit")) earlyexit = true;
         else if (!std::strcmp(argv[i], "--vec-lean")) vec_lean = true;
+        else if (!std::strcmp(argv[i], "--vec-wgrp") && i + 1 < argc)
+            vec_wgrp = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--burn") && i + 1 < argc)
             burn = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--solvecount") && i + 1 < argc)
@@ -1167,7 +1183,88 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--p") && i + 1 < argc) p_target = std::atof(argv[++i]);
     }
     if (check) return selfCheck();
-    if (vectors) return emitVectors(vec_seed, vec_sweeps, vec_runs, vec_lean);
+    if (vectors) return emitVectors(vec_seed, vec_sweeps, vec_runs, vec_lean, vec_wgrp);
+
+    if (earlyexit) {
+        // The parity floor assumed every node fetches all SLOTS entries. With
+        // threshold acceptance the test is "dE <= cut(t)" against a cutoff of
+        // at most 49, so a PARTIAL sum can already decide the outcome. The
+        // exit condition must be exact, and contributions are signed, so it
+        // needs a bound on what the remaining slots can still do:
+        //
+        //     R_k = sum over remaining slots of |J| * max|ctab(a) - ctab(b)|
+        //     decided REJECT if S_k - R_k >  cut
+        //     decided ACCEPT if S_k + R_k <= cut
+        //
+        // This measures the distribution of the slot index at which the
+        // decision becomes certain, over a real trajectory of the lean cell.
+        // It is a property of the instance and the schedule, not a proposal.
+        Landscape L = makeCascadeLandscape(13ull);
+        Cell cell;
+        cell.build(L.g);
+        FabricPlan F = planFabric(L, cell);
+        const Graph& g = L.g;
+        const int q = Cell::q;
+        int cmax = 0;
+        for (int j = 0; j < Cell::q; ++j)
+            for (int i = 0; i < Cell::q; ++i)
+                cmax = std::max(cmax, std::abs(cell.ctab[i] - cell.ctab[j]));
+
+        std::vector<long long> hist((size_t)F.slots + 1, 0);
+        long long updates = 0, slots_read = 0;
+        const int sweeps = vec_sweeps;
+        for (int s = 0; s < seeds; ++s) {
+            // replay the lean chain, and at every node update walk its slots
+            std::vector<int> c;
+            runScheduled(L, cell, Sched::Chromatic, sweeps, vec_seed + s,
+                         F.color, F.classes, c, false, -1, nullptr, LEAN);
+            // The trajectory endpoint is enough to sample states; the decision
+            // depth is evaluated on the states the fabric actually holds.
+            for (int k = 0; k < F.K; ++k)
+                for (int p = 0; p < F.P; ++p) {
+                    const int v = F.classes[(size_t)k][(size_t)p];
+                    for (int dir = 0; dir < 2; ++dir) {
+                        const int prop = (c[(size_t)v] + (dir ? q - 1 : 1)) % q;
+                        // remaining-bound per slot, from the emitted table
+                        int rem = 0;
+                        std::vector<int> contrib((size_t)F.slots, 0), bound((size_t)F.slots, 0);
+                        for (int i = 0; i < F.slots; ++i) {
+                            const unsigned short w =
+                                F.ent[((size_t)k * F.slots + i) * F.P + p];
+                            const int j7 = (w >> 8) & 0x7F;
+                            const int J = (j7 & 0x40) ? j7 - 128 : j7;
+                            const int sj = (w & 0x8000) ? 0 : c[(size_t)(w & 0xFF)];
+                            contrib[(size_t)i] =
+                                J * (cell.ctab[(prop - sj + 2 * q) % q] -
+                                     cell.ctab[(c[(size_t)v] - sj + 2 * q) % q]);
+                            bound[(size_t)i] = std::abs(J) * cmax;
+                            rem += bound[(size_t)i];
+                        }
+                        // the cutoff for the last plateau reached
+                        const unsigned short* row = cell.romRow(sweeps - 1, sweeps);
+                        int cut = 0;
+                        for (int d = 0; d <= cell.dmax; ++d) if (row[d] > LEAN.thr) cut = d;
+                        int sum = 0, decided = F.slots;
+                        for (int i = 0; i < F.slots; ++i) {
+                            sum += contrib[(size_t)i];
+                            rem -= bound[(size_t)i];
+                            if (sum - rem > cut || sum + rem <= cut) { decided = i + 1; break; }
+                        }
+                        ++hist[(size_t)decided];
+                        ++updates;
+                        slots_read += decided;
+                    }
+                }
+        }
+        std::printf("slots_needed,count,fraction\n");
+        for (int i = 0; i <= F.slots; ++i)
+            if (hist[(size_t)i])
+                std::printf("%d,%lld,%.4f\n", i, hist[(size_t)i],
+                            (double)hist[(size_t)i] / updates);
+        std::printf("mean_slots,%.3f,of,%d,updates,%lld\n",
+                    (double)slots_read / updates, F.slots, updates);
+        return 0;
+    }
 
     if (ablate) {
         // Does the mechanism need this randomness, and how much does each

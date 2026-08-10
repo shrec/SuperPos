@@ -23,12 +23,14 @@ takes 164.74 ms — **3.23× slower**. Version B is 19.8× faster than version A
 on the same part, which closed the gap from 72.4× to 3.23×, and it is still
 a loss.
 
-Nor is it a loss that more effort fixes on this part. Tying one core requires
-≤ 10.05 cycles per class step; the edge fetch alone floors a class step at
-10 cycles at the current 128-bit width. **An EP4CE6 cannot beat one desktop
-core on this instance under any architecture.** Removed by: a part with
-enough multipliers for per-lane generators and enough memory ports for a
-wider edge fetch — not by further work on this one.
+The claim that once stood here - that an EP4CE6 cannot beat one core under any
+architecture - was **retracted by exp 65**. It rested on the edge fetch being
+ten cycles, which assumed all ten slots are always read (threshold acceptance
+decides at 7.52 on average) and that the fetch is one slot per cycle (true only
+while the acceptance ROM occupied eleven memory blocks). The arithmetic now
+puts a wide-fetch, overlapped design at ~7.5 cycles per class step and
+`A_hw ~ 1.26`. Parity is reachable; it has not yet been measured on a board,
+and until it is, `A_hw = 0.526` is the standing figure.
 
 ## 2. The binary baseline is single-spin-flip, and everything inherits it
 

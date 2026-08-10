@@ -85,13 +85,15 @@ part of this queue and added new items. Current standing:
   figure; their 1.2% agreement is a check on the composition, not a
   disagreement. And no amount of width fixes it, because χ = 8 is already
   saturated.
-  **Bound on this part (computed, not estimated):** tying one core requires
-  ≤ 10.05 cycles per class step, and the edge fetch alone floors a class step
-  at 10 cycles at the current 128-bit width. So an EP4CE6 cannot *beat* one
-  desktop core on this instance under any architecture — a perfect, fully
-  overlapped, multiply-free pipeline reaches a tie. That bound is what
-  retires the FPGA optimization line on this part rather than any single
-  failed attempt.
+  **Bound on this part - RETRACTED by exp 65.** It said tying one core needs
+  <= 10.05 cycles per class step and the edge fetch floors a class step at 10,
+  so the part could never win. The first half stands; the second was wrong. It
+  assumed every node fetches all ten slots (threshold acceptance decides at
+  7.52 on average, measured) and that the fetch is one slot per cycle (true
+  only while eleven M9K blocks were spent on the acceptance ROM, which exp 64
+  freed - memory is now at 3%). With a five-slot-wide fetch and overlapped
+  class steps the arithmetic gives ~7.5 cycles and `A_hw ~ 1.26`. **Parity is
+  reachable on this part**; that is arithmetic, not yet a board measurement.
 - **Q-L. The interaction ISA** (new, from the exp-58 discussion): candidate
   channels beyond phase — distance coupling, orientation/visibility,
   polarity, inertia — searched in software under the binding gate of
