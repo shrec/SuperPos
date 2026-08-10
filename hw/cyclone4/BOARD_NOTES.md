@@ -11,9 +11,9 @@ and each entry states how — so that a future session never repeats the search.
 | what | value | how it was found |
 |---|---|---|
 | device | EP4CE6E22C8N | JTAG IDCODE `0x020F10DD` (shared by EP3C5/EP3C10/EP4CE6/EP4CE10) |
-| **clock** | **PIN_91** (CLK4), **25 MHz** | blink-count self-report: seven candidate clock inputs each drove the LEDs with its own blink count; the board blinked **7** ⇒ PIN_91 |
-| **UART TX** (FPGA → CH340) | **PIN_33** | every output pin transmitted its own index as a UART byte; the host received `0x2a` = index 9 ⇒ PIN_33 |
-| UART baud | 115200-8N1 needs divisor **217** | a divisor of 434 decoded cleanly at 57600, so f = 57600 × 434 = 25.0 MHz |
+| **clock** | **PIN_91** (CLK4), **50 MHz** | pin found by blink-count self-report (the board blinked **7**); frequency fixed by the verified configuration below |
+| **UART TX** (FPGA → CH340) | **PIN_11** | every output pin transmitted a framed text message naming itself; the host received `P0b` ⇒ PIN_11 |
+| verified UART setup | engine on osc/4 = 12.5 MHz, divisor **217**, host **57600** | the configuration that produced a byte-exact match against the C++ reference |
 | input-only pins | 23, 24, 25, 88, 89, 90, 91 | fitter error 169009: "cannot place output in input pin location" — these are CLK0–CLK7 |
 | host serial | `/dev/ttyUSB0`, CH340 `1a86:7523` | present on the same USB cable as power |
 | JTAG | USB-Blaster clone `09fb:6001` | works with openFPGALoader; **not** with Quartus `jtagd` ("USB-Blaster variant … unable to lock chain") |
@@ -36,13 +36,24 @@ The bridge bitstreams must be installed where openFPGALoader looks for them:
     sudo mkdir -p /usr/local/share/openFPGALoader
     sudo cp <ofl-src>/spiOverJtag/* /usr/local/share/openFPGALoader/
 
-**2. A UART line held low is not a stream of zeros.**
+**2. Gapless UART frames give confident, wrong answers.**
+Three separate conclusions were drawn from a transmitter that sent frames
+back to back with no idle time, and all three were wrong: the TX pin
+(`PIN_33`, actually `PIN_11`), the clock rate (25 MHz, actually 50), and once
+"every clock pin is dead". A continuous bit stream lets the receiver lock onto
+*any* bit boundary and onto aliased baud rates, so it returns a stable,
+repeatable, plausible byte that is a rotation of the truth. The cure is to
+give the frame its own delimiters: a message like `P<hh>
+` is either
+readable or obvious garbage, and cannot quietly mislead.
+
+**3. A UART line held low is not a stream of zeros.**
 Driving TX low produces exactly **one** `0x00` (a BREAK), not a continuous
 stream. An early "clock detector" relied on the opposite assumption and
 declared every clock pin dead — including the one that works. Any pin probe on
 this board must look for *transitions*, never for a level.
 
-A third, smaller trap: routing a 50 MHz clock straight to the TX pin produces
+A further trap: routing a 50 MHz clock straight to the TX pin produces
 **no** bytes at all (far too fast for the receiver to frame), so "0 bytes" from
 that test means nothing either way.
 
@@ -59,15 +70,19 @@ that test means nothing either way.
 - Programming needs only a udev rule, never a signed driver:
   `SUBSYSTEM=="usb", ATTR{idVendor}=="09fb", ATTR{idProduct}=="6001", MODE="0666"`.
 
-## Working project settings
+## Working project settings (the verified configuration)
 
 ```tcl
 set_global_assignment -name FAMILY "Cyclone IV E"
 set_global_assignment -name DEVICE EP4CE6E22C8
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
-set_location_assignment PIN_91 -to clk        ;# 25 MHz
-set_location_assignment PIN_33 -to uart_tx    ;# 115200, divisor 217
+set_location_assignment PIN_91 -to clk100     ;# 50 MHz oscillator
+set_location_assignment PIN_11 -to uart_tx    ;# divisor 217, host reads 57600
 ```
+
+The engine runs on a divide-by-4 of the oscillator (12.5 MHz). At the full
+rate the 64x64 PRNG multiply misses setup by 10.7 ns; divided, the design
+closes with **9.0 ns** of slack.
 
 ## The memory-timing fix (and what it did not fix)
 
@@ -90,15 +105,12 @@ clock or the CH340 link is not reproducible between loads, and that has to be
 settled with an oscilloscope or a second serial adapter rather than by
 guessing from the far end of an SSH session.
 
-## Status
+## Status: the engine runs, and its output is byte-exact
 
-Designs that run on this board, confirmed: counters driving every output pin
-(the LED blink-count test) and continuously-rotating UART shift registers (the
-pin-identification test, whose byte arrived cleanly on the host).
+    BOARD: NSPC 1fff D 4444444444444444555555555555555555555555666666665555555544444444
+    GOLD:  NSPC 1fff D 4444444444444444555555555555555555555555666666665555555544444444
+    EXACT MATCH: hardware == C++ reference
 
-The full engine does **not** yet run on the board, and the two suspects are
-recorded in `FPGA_PLAN.md`: M9K memories read synchronously in hardware where
-the simulation read them combinationally, and the 64×64 multiply in the
-xorshift PRNG sitting on the critical path. Both are timing differences
-between simulation and silicon — which is exactly the class of problem
-version A exists to expose.
+Reproduced three times, 37 identical frames in a single capture window. The
+board reaches sweep 8191, asserts done, and reports all 64 node states
+identically to the reference implementation.
