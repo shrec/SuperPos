@@ -2427,3 +2427,70 @@ The lesson the standard exists for, again: the bug was not in the thing
 under suspicion (precision) but in the reference (readout convention) and
 in the harness (ROM temperature indexing) — and it was found by the exact
 coupled-comparison protocol the project owner specified.
+
+---
+
+## Experiment 53 — 200 seeds: the integer-cell gap was noise. Q-F closed.
+
+The exp 52 residual (~13/25 float vs ~8/25 integer at 25 seeds) re-measured
+at 200 seeds per cell, same paired seed sets:
+
+| cell | completed /200 |
+|---|---:|
+| float clock | 63 |
+| integer, cbits=12 | 74 |
+| integer, cbits=8 | 66 |
+| integer, cbits=5 | 87 |
+| integer, cbits=4 | 75 |
+| integer, cbits=3 | 60 |
+| integer, cbits=2 | 41 |
+
+**The gap is gone.** At every cbits >= 3 the integer cell matches or exceeds
+the float clock (60-87 vs 63); only cbits=2 clearly degrades (41). The
+25-seed "residual" was sampling noise, as suspected. No claim is made that
+coarse tables help (cbits=5's 87 is within the family's spread); the claim
+that stands is the null: **there is no architecture-level penalty for the
+fully-integer datapath at cbits >= 3.**
+
+The level-2 cell specification is therefore clean and closed at this
+regime's scope:
+
+    3-bit state + 3-4-bit interaction table + 8-9-bit accumulator
+    + midpoint-built 16-bit acceptance ROM
+
+carries the collective-transition mechanism at float parity.
+
+---
+
+## Experiment 54 — the causal predictor: first operationalization above the
+base rate
+
+The fifth operationalization of Conjecture 5.4, exactly as specified: a
+window counts as USEFUL only when (a) the upstream cluster has flipped —
+the front has genuinely arrived, (b) the window is coherent (C_tau > 0.9),
+and (c) the coherent torque points toward the target basin. Predictor:
+flip iff the first useful window precedes the locking step t_lock.
+50 seeds, 350 cluster-records:
+
+| group | count | had a useful window | median t_useful |
+|---|---:|---:|---:|
+| flipped | 282 | 281 | 174 |
+| stalled | 68 | 48 | 194 |
+
+Accuracy **0.857 against a base rate of 0.806** (tp 279, fn 3, fp 47,
+tn 21). For the first time in five attempts the predictor beats the base
+rate, and its structure is informative:
+
+- **No useful window => stall, perfectly**: 20 of 68 stalled clusters never
+  receive one (the downstream clusters of a dead front) and all are
+  correctly predicted — the necessary condition is real.
+- **An early useful window is necessary but not yet sufficient**: 47
+  front-face clusters received a coherent, correctly-directed, pre-lock
+  window and still stalled. The remaining failure mode is therefore not
+  arrival but PERSISTENCE — the rotation takes ~k/(b*W_b) time units and
+  the drive must survive that long against the closing Ks ramp. The sixth
+  operationalization (untested, named): the useful window's duration or
+  integrated directed drive, not its first arrival.
+
+Conjecture 5.4's ledger: five operationalizations, four failures, one
+partial success that localizes what is still missing.

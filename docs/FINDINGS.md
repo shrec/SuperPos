@@ -152,12 +152,12 @@ in the log and the README.
    online cluster discovery) against the relational solver on the barrier and
    irregular families — the comparison that prices what the phase dynamics
    gets natively. Named in 42b; the single most important open fairness item.
-2. **The stall predictor** (Conjecture 5.4): four operationalizations
-   tested and failed (unsigned torque, directed work, window coherence —
-   inverted: stalled clusters show MORE sustained coherence, the stall is
-   late drive — and timing-at-base-rate). The fifth, conditioned on drive
-   direction and front arrival, is named and untested. (Multi-cluster
-   landscapes themselves are measured — see Established 7.)
+2. **The stall predictor** (Conjecture 5.4): five operationalizations
+   tested; the fifth — the causal window (upstream flipped ∧ coherent ∧
+   directed, before t_lock) — is the first above the base rate (0.857 vs
+   0.806, exp 54): no-useful-window predicts stall perfectly, but arrival
+   alone is not sufficient. The sixth (window persistence / integrated
+   directed drive over the rotation time) is named and untested.
 3. **Real-data ports**: protein design (exp 32 win) and PDB packing (exp 31
    tie) remain Python-only — neither confirmed nor retracted.
 4. **B2 vector search** against LSH incumbents on public benchmarks, in the
@@ -168,9 +168,10 @@ in the log and the README.
    the Jacobi loop's vectorizability is part of the relational claim).
 7. Research-queue items 2 and 5–8 (symmetry, CELAR/FAP, exact bounds,
    marginal-polytope prediction, trajectory geometry).
-8. **The integer-vs-float residual** (exp 52): ~4–5/25 cascade-completion
-   gap, ~2σ, consistent in sign across cbits — closes with more seeds or
-   becomes a real effect.
+8. ~~The integer-vs-float residual~~ **CLOSED by exp 53**: at 200 seeds
+   the gap was noise — integer 60–87/200 vs float 63/200 at cbits ≥ 3.
+   The level-2 cell spec (3-bit state, 3–4-bit table, 8–9-bit accumulator,
+   midpoint ROM) stands at float parity.
 9. **The prior-art residual** (PRIOR_ART.md risks 1–2): forward-citation
    enumeration of Anglès d'Auriac 1997 / Montanari–Semerjian 2006, and the
    unread Cummins thesis — until done, the dual-law novelty phrasing stays

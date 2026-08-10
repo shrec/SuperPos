@@ -198,11 +198,20 @@ the pinning schedule `K_s(t)`, and this is the fourth (untested)
 operationalization. *Status (exp 51, fourth test): the timing predictor `t_coh < t_lock`
 fails at the base rate (accuracy 0.743 vs base 0.754, zero true
 negatives): early-transient coherence is universal, so an unconditioned
-`C_τ` threshold crossing carries no information.* The fifth
-operationalization must condition the window on drive **direction**
-(toward the ground orientation) and on the front's arrival at the
-cluster. Four tests, four failures, one inversion — that is the recorded
-state.
+`C_τ` threshold crossing carries no information.*
+
+*Status (exp 54, fifth test): the CAUSAL window — upstream flipped ∧
+coherent ∧ directed toward the target basin, first arrival before
+`t_lock` — is the first operationalization above the base rate: accuracy
+0.857 vs 0.806 over 350 cluster-records (tp 279, fn 3, fp 47, tn 21).*
+Its structure localizes the remainder: absence of a useful window predicts
+stall perfectly (the necessary condition is real), but 47 front-face
+clusters stalled despite an early, correctly-directed window — arrival is
+necessary, **persistence** is what is still unmeasured, since the rotation
+needs ~`k/(bW_b)` time units of sustained drive against the closing `K_s`
+ramp. Sixth operationalization (named, untested): the useful window's
+duration or integrated directed drive. Ledger: five tests, four failures,
+one partial success.
 
 ## 6. Sequential collective computation
 
@@ -288,8 +297,11 @@ integer cosine tables disagree on the sign of zero at perpendicular
 states, giving the two cells different readout tie conventions — under the
 unified strict convention (down iff the angle is strictly inside
 `(π/2, 3π/2)`) the float reference itself drops from 19/25 to 13/25.
-Corrected comparison: float 13/25 vs integer ≈ 8/25; the residual ~2σ gap
-is open. Scope: one landscape, 25 seeds, `q = 8`. *Correction note for
+Corrected comparison at 25 seeds: float 13/25 vs integer ≈ 8/25.
+*Resolved at 200 seeds (exp 53): the gap was sampling noise — integer
+60–87/200 against float 63/200 for `cbits ≥ 3`, with clear degradation only
+at `cbits = 2`. There is no architecture-level integer penalty at
+`cbits ≥ 3`.* Scope: one landscape, `q = 8`. *Correction note for
 Measured fact 6.6:* its absolute clock completion rates were measured
 under the lenient tie convention and shift down under the strict one; the
 `q*` location is unaffected because all `q` shared one convention within

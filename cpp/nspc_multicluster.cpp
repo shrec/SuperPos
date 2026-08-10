@@ -204,6 +204,7 @@ struct ClusterTrace {
     std::vector<double> ring;            // m x WIN circular buffers
     std::vector<double> win_signed, win_abs, peak_coh;
     std::vector<int> ring_pos, ring_full, first_coh;   // first step with C_tau > 0.9
+    std::vector<int> down_now, first_useful;   // causal predictor (exp 54)
     void init(int m) {
         y_eff.assign((size_t)m, 0.0); work.assign((size_t)m, 0.0);
         sum_tw.assign((size_t)m, 0.0); sum_t2.assign((size_t)m, 0.0);
@@ -216,6 +217,8 @@ struct ClusterTrace {
         peak_coh.assign((size_t)m, 0.0);
         ring_pos.assign((size_t)m, 0); ring_full.assign((size_t)m, 0);
         first_coh.assign((size_t)m, -1);
+        down_now.assign((size_t)m, 0);
+        first_useful.assign((size_t)m, -1);
     }
 };
 
@@ -306,10 +309,29 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
                 old_val = tau_norm;
                 trace->ring_pos[c] = (trace->ring_pos[c] + 1) % ClusterTrace::WIN;
                 if (trace->ring_pos[c] == 0) trace->ring_full[c] = 1;
+                trace->down_now[c] = sx < 0.0;
                 if (trace->ring_full[c] && trace->win_abs[c] > 1e-9) {
                     const double coh = std::fabs(trace->win_signed[c]) / trace->win_abs[c];
                     trace->peak_coh[c] = std::max(trace->peak_coh[c], coh);
                     if (coh > 0.9 && trace->first_coh[c] < 0) trace->first_coh[c] = step;
+                    // The causal window (Conjecture 5.4, fifth
+                    // operationalization): coherence alone fires on the
+                    // initialization transient (exp 51), so the window only
+                    // counts when (a) the upstream cluster has flipped -- the
+                    // front has genuinely arrived -- and (b) the coherent
+                    // torque pushes toward the target basin (theta = pi).
+                    // Sign: the trace torque is sum J sin(th_j - th_i) over
+                    // boundary edges with i inside, while the node drift is
+                    // +J sin(th_i - th_j), so the induced rigid-mode velocity
+                    // is MINUS the trace torque over k.
+                    if (c >= 1 && trace->down_now[c - 1] && coh > 0.9 &&
+                        trace->first_useful[c] < 0) {
+                        double to_target = M_PI - phi;
+                        while (to_target > M_PI) to_target -= 2.0 * M_PI;
+                        while (to_target < -M_PI) to_target += 2.0 * M_PI;
+                        const double drive = -tau_norm * (to_target >= 0 ? 1.0 : -1.0);
+                        if (drive > 0.0) trace->first_useful[c] = step;
+                    }
                 }
             }
         }
@@ -710,7 +732,7 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false;
+    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false, causal = false;
     int seeds = 25;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -722,6 +744,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--datapath")) datapath = true;
         else if (!std::strcmp(argv[i], "--timing")) timing = true;
         else if (!std::strcmp(argv[i], "--bisect")) bisect = true;
+        else if (!std::strcmp(argv[i], "--causal")) causal = true;
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
     }
     if (check) return selfCheck();
@@ -890,6 +913,49 @@ int main(int argc, char** argv) {
                             count[b] ? bias[b] / count[b] : 0.0,
                             count[b] ? (double)mismatch[b] / count[b] : 0.0);
         }
+        return 0;
+    }
+
+
+    if (causal) {
+        // Fifth operationalization of Conjecture 5.4: predict flip iff the
+        // first USEFUL window (upstream flipped + coherent + directed toward
+        // the target basin) arrives before the locking step t_lock = steps/6.
+        Landscape L = makeCascadeLandscape(13ull);
+        const int m = (int)L.members.size();
+        const double t_lock = (2.0 / 8.0) / 1.5 * 8192.0;
+        long long tp = 0, fn = 0, fp = 0, tn = 0;
+        std::vector<double> tu_f, tu_s;
+        for (int seed = 0; seed < seeds; ++seed) {
+            ClusterTrace tr;
+            tr.init(m);
+            std::vector<signed char> s;
+            relationalRun(L, 8192, 500ull + seed, s, nullptr, 0, &tr);
+            for (int c = 1; c < m; ++c) {
+                const bool pred_flip = tr.first_useful[c] >= 0 &&
+                                       tr.first_useful[c] < t_lock;
+                if (tr.flipped[c]) {
+                    if (pred_flip) ++tp; else ++fn;
+                    if (tr.first_useful[c] >= 0) tu_f.push_back((double)tr.first_useful[c]);
+                } else {
+                    if (pred_flip) ++fp; else ++tn;
+                    if (tr.first_useful[c] >= 0) tu_s.push_back((double)tr.first_useful[c]);
+                }
+            }
+        }
+        auto med = [](std::vector<double> v) {
+            if (v.empty()) return -1.0;
+            std::sort(v.begin(), v.end());
+            return v[v.size() / 2];
+        };
+        const double acc = (double)(tp + tn) / std::max(1LL, tp + tn + fp + fn);
+        const double base = (double)(tp + fn) / std::max(1LL, tp + tn + fp + fn);
+        std::printf("t_lock,%.0f\n", t_lock);
+        std::printf("group,count,with_useful_window,median_t_useful\n");
+        std::printf("flipped,%lld,%zu,%.0f\n", tp + fn, tu_f.size(), med(tu_f));
+        std::printf("stalled,%lld,%zu,%.0f\n", fp + tn, tu_s.size(), med(tu_s));
+        std::printf("predictor,accuracy,%.3f,base_rate,%.3f,tp,%lld,fn,%lld,fp,%lld,tn,%lld\n",
+                    acc, base, tp, fn, fp, tn);
         return 0;
     }
 

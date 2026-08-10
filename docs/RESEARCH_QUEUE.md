@@ -34,9 +34,9 @@ part of this queue and added new items. Current standing:
   (45b, 47, 49, 51) and one inversion (stalls are LATE drive); the fifth,
   conditioned on drive direction and front arrival, is the falsifiable
   next test.
-- **Q-F. The integer-cell residual** (from 52): ~4–5/25 completion gap vs
-  float, ~2σ, consistent sign across cbits. More seeds close it or make it
-  real.
+- **Q-F. CLOSED by exp 53**: at 200 seeds the integer-cell gap was noise
+  (integer 60–87/200 vs float 63/200 at cbits ≥ 3; only cbits = 2
+  degrades). The level-2 cell spec stands at float parity.
 - **Q-G. The prior-art residual** (PRIOR_ART.md risks 1–2):
   forward-citation enumeration of the two cutwidth papers and the Cummins
   thesis. Until done, novelty phrasing stays "not found".
