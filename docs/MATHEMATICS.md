@@ -225,6 +225,28 @@ chase. The conjecture's mechanism component is settled by intervention;
 only its *prediction* component (who will stall, before it happens)
 remains open at the sixth operationalization.
 
+*Status (exp 56, sixth test — the persistence variable).* Define the
+delivered directed impulse over causally valid windows,
+
+    Z = (1/π) ∫_{upstream flipped ∧ C_τ > 0.9 ∧ τ_∥ > 0} τ_∥ dt,
+
+the fraction of a rigid transition's required angle that the boundary
+actually delivered. **Measured: median 0.401 for flipped groups against
+0.150 for stalled — the cleanest separation of any stall statistic (2.7×
+against 1.08× for directed work).** The predicted threshold `Z ≥ 1` fails
+(accuracy 0.263): a transition completes once the readout crosses `π/2`
+and the cluster's own relaxation finishes the turn, so the boundary need
+not deliver the full `π`; the normalizing constant was a guess. With the
+threshold calibrated on half the seeds and scored on the other half,
+accuracy is **0.891 against a base rate of 0.806** (tp 140, fn 1, fp 18,
+tn 16). Ledger: six operationalizations — four failures, one partial
+success (arrival, 0.857), one working variable with a calibrated rather
+than derived constant. The causal chain is measured end to end: front
+arrives → correct coherent drive appears → drive persists → rotation
+completes. **Open:** deriving the constant (what fraction of `π` the
+boundary must supply before internal relaxation carries the rest) rather
+than fitting it.
+
 ## 6. Sequential collective computation
 
 **Definition 6.1 (cascade instance).** A chain of `m` clusters, internal

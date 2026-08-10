@@ -39,6 +39,12 @@ chronological log with every retraction kept in place is
   alphabet is q* = 6–8 local states — the measured volume→boundary barrier
   crossover — so a 3-bit digital clock element with an eight-entry cosine
   table already carries collective computation (experiments 45–48).
+- **The frozen level-2 cell specification**
+  ([`docs/CELL_SPEC.md`](docs/CELL_SPEC.md)): 3-bit node state, 3–4-bit
+  interaction table, 8–9-bit accumulator, midpoint acceptance ROM, ±1 local
+  update and an always-on local corrector — at float parity, with an
+  experiment behind every width. The mechanism needs no analog physics and
+  no continuous dynamics, only state-graph connectivity.
 - **The measurement discipline**
   ([`docs/MEASUREMENT_STANDARD.md`](docs/MEASUREMENT_STANDARD.md)): eight
   binding rules; every compiled experiment ships a `--self-check`; designs

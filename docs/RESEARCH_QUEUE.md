@@ -40,6 +40,16 @@ part of this queue and added new items. Current standing:
 - **Q-G. The prior-art residual** (PRIOR_ART.md risks 1–2):
   forward-citation enumeration of the two cutwidth papers and the Cummins
   thesis. Until done, novelty phrasing stays "not found".
+- **Q-H. Derive Z's threshold** (from 56): Z separates flipped from stalled
+  groups 0.401 vs 0.150 and predicts at 0.891 held out, but its constant is
+  fitted. Derive what fraction of π the boundary must deliver before the
+  cluster's own relaxation completes the turn — a Kramers-type calculation
+  on the rigid mode. Falsified if no closed form reproduces the fitted
+  threshold across k and W_b.
+- **Q-I. Validate the frozen cell spec off its home family** (from
+  `CELL_SPEC.md` scope): run the clock cell on the geometric,
+  triangle-frustrated and irregular families at q = 8, and at other q. The
+  spec's numbers are measured on the cascade family only.
 - **Q-C. GPU port of the relational dynamics** (new): the Jacobi phase update
   is embarrassingly parallel; the 42-referee noted its vectorizability is
   part of the claim. Measure against GPU annealing at matched wall-clock.

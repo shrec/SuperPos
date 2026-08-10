@@ -2546,3 +2546,51 @@ is what makes the replay exact.
 
 Scope: one landscape, 50 seeds, detector thresholds (300-step detection,
 400-step reopening, 3 rescues) not tuned — first values tried.
+
+---
+
+## Experiment 56 — Z, the third number: the variable works, the normalization
+did not
+
+The sixth operationalization of Conjecture 5.4, in the form the owner
+proposed: persistence rather than arrival — the delivered directed impulse
+accumulated ONLY while the causal condition holds (upstream flipped ∧
+coherent window ∧ drive toward the target basin),
+
+    Z = ∫ τ_∥ dt / π      (π = the angle one rigid transition needs)
+
+| group | median Z |
+|---|---:|
+| flipped | **0.401** |
+| stalled | **0.150** |
+
+**The cleanest separation any stall statistic has produced** — 2.7×, against
+1.08× for directed work and 1.09× for whole-run coherence. But the predicted
+threshold `Z ≥ 1` fails outright (accuracy 0.263: only 40 of 282 flipped
+clusters reach it). The reason is mechanical and worth recording: the
+transition completes once the readout crosses π/2 and the cluster's own
+internal relaxation finishes the turn, so the boundary never has to deliver
+the full π. The variable is right; the normalizing constant was a guess and
+it is wrong.
+
+With the threshold calibrated on one half of the seeds and scored on the
+other — never on the set it is scored on — the predictor reaches
+**heldout accuracy 0.891 against a base rate of 0.806** (fit threshold 0.01,
+fit accuracy 0.851; tp 140, fn 1, fp 18, tn 16), improving on the
+arrival-only predictor's 0.857 and, more importantly, keeping its
+true-negative power (16 of 34 stalls caught).
+
+Conjecture 5.4's ledger, complete: six operationalizations — four failures,
+one partial success (arrival, 0.857), one working variable whose constant
+had to be calibrated rather than derived (Z, 0.891 held out). The causal
+chain is now measured end to end:
+
+    front arrives → correct coherent drive appears → drive persists
+    long enough → collective rotation completes
+
+with the third link, persistence, quantified by Z.
+
+**What Z is for.** It is not a design-time number like X and Y — it is what
+a running cell measures about itself, which makes it the natural trigger for
+the always-on corrector of experiment 55. That is how it enters
+`docs/CELL_SPEC.md`.

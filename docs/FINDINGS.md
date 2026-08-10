@@ -136,7 +136,17 @@ lateness compounds downstream. The correction belongs inside the cell,
 always on: the level-2 hardware's per-cell controller, measured before it
 is built.
 
-### 11. The early projection-code results (experiments 01–09)
+### 11. The frozen cell specification (`docs/CELL_SPEC.md`)
+Everything above converges on a hardware boundary with a measurement behind
+every number: 3-bit node state (q = 8, the measured crossover), 3–4-bit
+interaction table, 8–9-bit ΔE accumulator, a midpoint-built 16-bit
+acceptance ROM, ±1 local update, strict index-based readout, and an
+always-on local detector-corrector. At those widths the integer cell is at
+float parity. The designer's numbers are cutwidth (binary difficulty), X and
+Y (design-time feasibility), and Z (the runtime self-diagnostic and the
+corrector's trigger).
+
+### 12. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.
@@ -165,9 +175,10 @@ in the log and the README.
 2. **The stall predictor** (Conjecture 5.4): five operationalizations
    tested; the fifth — the causal window (upstream flipped ∧ coherent ∧
    directed, before t_lock) — is the first above the base rate (0.857 vs
-   0.806, exp 54): no-useful-window predicts stall perfectly, but arrival
-   alone is not sufficient. The sixth (window persistence / integrated
-   directed drive over the rotation time) is named and untested.
+   0.806, exp 54); the sixth — Z, the delivered directed impulse — is the
+   best separator measured (0.401 vs 0.150) and reaches 0.891 held out
+   (exp 56). What remains open is narrow: **deriving** Z's threshold
+   instead of calibrating it.
 3. **Real-data ports**: protein design (exp 32 win) and PDB packing (exp 31
    tie) remain Python-only — neither confirmed nor retracted.
 4. **B2 vector search** against LSH incumbents on public benchmarks, in the

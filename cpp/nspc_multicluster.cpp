@@ -205,6 +205,12 @@ struct ClusterTrace {
     std::vector<double> win_signed, win_abs, peak_coh;
     std::vector<int> ring_pos, ring_full, first_coh;   // first step with C_tau > 0.9
     std::vector<int> down_now, first_useful;   // causal predictor (exp 54)
+    // Z (exp 56): the delivered directed impulse accumulated ONLY while the
+    // causal condition holds -- upstream flipped, window coherent, drive
+    // toward the target basin -- divided by the impulse a rigid rotation by
+    // pi requires. Z >= 1 means the drive not only arrived but persisted
+    // long enough to turn the cluster.
+    std::vector<double> z_impulse;
     void init(int m) {
         y_eff.assign((size_t)m, 0.0); work.assign((size_t)m, 0.0);
         sum_tw.assign((size_t)m, 0.0); sum_t2.assign((size_t)m, 0.0);
@@ -219,6 +225,7 @@ struct ClusterTrace {
         first_coh.assign((size_t)m, -1);
         down_now.assign((size_t)m, 0);
         first_useful.assign((size_t)m, -1);
+        z_impulse.assign((size_t)m, 0.0);
     }
 };
 
@@ -355,13 +362,18 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
                     // boundary edges with i inside, while the node drift is
                     // +J sin(th_i - th_j), so the induced rigid-mode velocity
                     // is MINUS the trace torque over k.
-                    if (c >= 1 && trace->down_now[c - 1] && coh > 0.9 &&
-                        trace->first_useful[c] < 0) {
+                    if (c >= 1 && trace->down_now[c - 1] && coh > 0.9) {
                         double to_target = M_PI - phi;
                         while (to_target > M_PI) to_target -= 2.0 * M_PI;
                         while (to_target < -M_PI) to_target += 2.0 * M_PI;
                         const double drive = -tau_norm * (to_target >= 0 ? 1.0 : -1.0);
-                        if (drive > 0.0) trace->first_useful[c] = step;
+                        if (drive > 0.0) {
+                            if (trace->first_useful[c] < 0) trace->first_useful[c] = step;
+                            // the rigid-mode angular velocity under this drive
+                            // is `drive`; accumulating drive*dt is delivered
+                            // angle, and pi is what one transition needs.
+                            trace->z_impulse[c] += drive * dt / M_PI;
+                        }
                     }
                 }
             }
@@ -1128,7 +1140,8 @@ int main(int argc, char** argv) {
         const int m = (int)L.members.size();
         const double t_lock = (2.0 / 8.0) / 1.5 * 8192.0;
         long long tp = 0, fn = 0, fp = 0, tn = 0;
-        std::vector<double> tu_f, tu_s;
+        std::vector<double> tu_f, tu_s, z_f, z_s;
+        long long ztp = 0, zfn = 0, zfp = 0, ztn = 0;
         for (int seed = 0; seed < seeds; ++seed) {
             ClusterTrace tr;
             tr.init(m);
@@ -1137,12 +1150,17 @@ int main(int argc, char** argv) {
             for (int c = 1; c < m; ++c) {
                 const bool pred_flip = tr.first_useful[c] >= 0 &&
                                        tr.first_useful[c] < t_lock;
+                const bool pred_z = tr.z_impulse[c] >= 1.0;
                 if (tr.flipped[c]) {
                     if (pred_flip) ++tp; else ++fn;
+                    if (pred_z) ++ztp; else ++zfn;
                     if (tr.first_useful[c] >= 0) tu_f.push_back((double)tr.first_useful[c]);
+                    z_f.push_back(tr.z_impulse[c]);
                 } else {
                     if (pred_flip) ++fp; else ++tn;
+                    if (pred_z) ++zfp; else ++ztn;
                     if (tr.first_useful[c] >= 0) tu_s.push_back((double)tr.first_useful[c]);
+                    z_s.push_back(tr.z_impulse[c]);
                 }
             }
         }
@@ -1157,8 +1175,41 @@ int main(int argc, char** argv) {
         std::printf("group,count,with_useful_window,median_t_useful\n");
         std::printf("flipped,%lld,%zu,%.0f\n", tp + fn, tu_f.size(), med(tu_f));
         std::printf("stalled,%lld,%zu,%.0f\n", fp + tn, tu_s.size(), med(tu_s));
-        std::printf("predictor,accuracy,%.3f,base_rate,%.3f,tp,%lld,fn,%lld,fp,%lld,tn,%lld\n",
+        std::printf("predictor_arrival,accuracy,%.3f,base_rate,%.3f,tp,%lld,fn,%lld,fp,%lld,tn,%lld\n",
                     acc, base, tp, fn, fp, tn);
+        (void)ztp; (void)zfn; (void)zfp; (void)ztn;
+        std::printf("group,median_Z\nflipped,%.3f\nstalled,%.3f\n", med(z_f), med(z_s));
+        // The Z >= 1 normalization was a prediction and it fails (only 40 of
+        // 282 flipped clusters reach it): the transition completes once the
+        // readout crosses pi/2 and the cluster's own relaxation finishes the
+        // turn, so the boundary need not deliver the full pi. The VARIABLE
+        // separates well, so the threshold is calibrated on one half of the
+        // seeds and scored on the other -- never tuned on the set it is
+        // scored on.
+        {
+            const size_t half = z_f.size() / 2, halfs = z_s.size() / 2;
+            std::vector<double> fit_f(z_f.begin(), z_f.begin() + half);
+            std::vector<double> fit_s(z_s.begin(), z_s.begin() + halfs);
+            std::vector<double> ev_f(z_f.begin() + half, z_f.end());
+            std::vector<double> ev_s(z_s.begin() + halfs, z_s.end());
+            double best_thr = 0.0, best_acc = -1.0;
+            for (int i = 0; i <= 100; ++i) {
+                const double thr = i * 0.01;
+                long long ok = 0, tot = 0;
+                for (double z : fit_f) { ok += z >= thr; ++tot; }
+                for (double z : fit_s) { ok += z < thr; ++tot; }
+                const double a = (double)ok / std::max(1LL, tot);
+                if (a > best_acc) { best_acc = a; best_thr = thr; }
+            }
+            long long ok = 0, tot = 0, tp2 = 0, fn2 = 0, fp2 = 0, tn2 = 0;
+            for (double z : ev_f) { if (z >= best_thr) { ++ok; ++tp2; } else ++fn2; ++tot; }
+            for (double z : ev_s) { if (z <  best_thr) { ++ok; ++tn2; } else ++fp2; ++tot; }
+            const double base_ev = (double)ev_f.size() / std::max<size_t>(1, (size_t)tot);
+            std::printf("predictor_Z,threshold_fit,%.2f,fit_accuracy,%.3f,"
+                        "heldout_accuracy,%.3f,heldout_base,%.3f,tp,%lld,fn,%lld,fp,%lld,tn,%lld\n",
+                        best_thr, best_acc, (double)ok / std::max(1LL, tot), base_ev,
+                        tp2, fn2, fp2, tn2);
+        }
         return 0;
     }
 
