@@ -4,6 +4,42 @@ Open threads, recorded so the work survives the session that produced it. Each
 item states what is to be measured and what would count as an answer, because
 an item that cannot fail is not an experiment.
 
+---
+
+## Queue status (August 2026)
+
+The register/relational chapter (experiments 40–44) resolved or superseded
+part of this queue and added new items. Current standing:
+
+**Closed by measurement**
+- Item 1 (compiled CPU baseline) — closed negative, exp 39; see its section.
+- Item 4 (body geometries) — measured through exp 38/39; superseded by the
+  relational program, where geometry became the *cluster graph* and its two
+  invariants (cutwidth, λ₂) rather than an instance decoration.
+
+**Active, highest value first**
+- **Q-A. Cluster-move binary baseline** (new, from 42b): Swendsen–Wang /
+  Houdayer, plus a generic online cluster-discovery variant, against the
+  relational solver on the barrier and irregular families. Decides the price
+  of what phase dynamics gets natively. Falsified for the relational side if
+  a generic cluster-move binary solver matches it at equal wall-clock.
+- **Q-B. Multi-cluster landscapes** (new, from 44): does the (X, Y) phase
+  diagram predict success when many clusters interact, not just two? Fit the
+  measured boundary, then test out of sample on full landscapes.
+- **Q-C. GPU port of the relational dynamics** (new): the Jacobi phase update
+  is embarrassingly parallel; the 42-referee noted its vectorizability is
+  part of the claim. Measure against GPU annealing at matched wall-clock.
+- Item 5 (second real domain, CELAR/FAP) and the real-data ports of exps
+  31/32 — still the only route to confirming any real-data CPU story.
+- **Q-D. B2 vector search** (from ADVANTAGE_MAP): recall-at-cost against
+  binary/ternary LSH on public benchmarks in the reduced-dimension regime
+  where the fused kernel holds 2.9–5.8×.
+- **Q-E. B5 group-restricted orientations**: arithmetic as gather; one
+  accuracy-versus-time trade decides it.
+
+**Unchanged below**: items 2 (symmetry), 6 (exact bounds), 7 (marginal
+polytope), 8 (trajectory geometry) remain open as written.
+
 Ordered by what most changes the project's standing, not by how interesting it
 is. Items 1–3 concern claims already made; items 4–6 are new directions.
 

@@ -187,3 +187,27 @@ primitive covers all four, so the hardware built for one accelerates the rest.
 4. **B4, the thickness dial**, measured on whatever B2 establishes.
 5. **B3, gradient-free updates.** The largest claim and the one worth attempting
    last, when the primitive underneath it has numbers.
+
+---
+
+## Status update (August 2026) — after experiments 41-44
+
+The map above predates the relational-computation chapter. What changed:
+
+- **B1 (fused kernel): MEASURED, confirmed with a boundary.** 10.2x at D=3
+  decaying as 1/D to parity past D~384; beyond 4M bodies the baseline cannot
+  allocate. See exp 40.
+- **B3 (learning without gradients): still untested as learning — but its
+  mechanical premise is now measured.** Rotation composition never leaves the
+  manifold, and exps 42b-44 showed the continuous dynamics discovers and
+  moves collective coordinates natively. The learning experiment remains open.
+- **A NEW advantage, the largest so far, not on the original list:**
+  the relational representation changes the topology of the reachable state
+  space — volume barriers become boundary barriers for stiff clusters,
+  governed by a measured two-invariant phase diagram. This is now the
+  strongest measured argument for the architecture, and it lives in
+  `RELATIONAL_COMPUTATION.md`.
+- **B2, B4, B5: unchanged, still untested**, now queued as Q-D/Q-E in the
+  research queue.
+- The "what this is not" list gains one entry: not a claim against
+  per-problem engineered cluster-move solvers (the Q-A baseline is open).

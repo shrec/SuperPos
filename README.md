@@ -4,6 +4,47 @@ Experimental models for **projection-native physical computing**: use one body's
 
 > This repository is a research prototype, not a claim of quantum speedup or a fabricated device. Its purpose is to turn a spatial intuition into falsifiable mathematics, reproducible simulations, and hardware-facing questions.
 
+## Current state (August 2026)
+
+The project has moved through several measured chapters; the canonical
+current-state index is [`docs/FINDINGS.md`](docs/FINDINGS.md), and the
+chronological log with every retraction kept in place is
+[`docs/RESULTS.md`](docs/RESULTS.md). The headline results:
+
+- **The projection register** ([`cpp/nspc_projection_register.cpp`](cpp/nspc_projection_register.cpp)):
+  the primitive implemented as stated — a body whose value is produced by the
+  direction it is read from. One body reproduces a single qubit exactly (Born
+  rule to 3×10⁻¹⁶, real interference in `HH|0⟩=|0⟩`); the entanglement
+  analogue is measured to its ceiling (CHSH → 2, never past); capacity is
+  exponentially many distinct readings at constant storage, carrying
+  polynomially much information. Full dictionary with exact/partial/absent
+  labels: [`docs/QUANTUM_CORRESPONDENCE.md`](docs/QUANTUM_CORRESPONDENCE.md).
+- **The fused projection kernel** ([`cpp/nspc_projection_kernel.cu`](cpp/nspc_projection_kernel.cu)):
+  10.2× over cuBLAS at D=3 decaying to parity by D≈384, 2×10¹¹ readings/s,
+  and beyond 4M bodies the two-pass baseline cannot run at all.
+- **The relational computation law**
+  ([`docs/RELATIONAL_COMPUTATION.md`](docs/RELATIONAL_COMPUTATION.md),
+  experiments 42–44): a binary representation pays a *volume* barrier for
+  collective transitions (∝ cutwidth, measured); a continuous relational
+  representation pays only a *boundary* barrier (rigid rotation is the
+  Laplacian zero mode, measured flat in cluster size and internal coupling).
+  On barrier landscapes this flips solve rates from 0/75 to 75/75; on
+  locally-navigable landscapes binary wins 24–102× and the null is recorded.
+  Success collapses onto two computable dimensionless numbers — a phase
+  diagram, not a benchmark. Collective coordinates are *discovered* by the
+  dynamics (R≈0.95 vs 0.30 null), and 16-bit phases with an 8 KB table
+  preserve everything.
+- **The measurement discipline**
+  ([`docs/MEASUREMENT_STANDARD.md`](docs/MEASUREMENT_STANDARD.md)): eight
+  binding rules; every compiled experiment ships a `--self-check`; designs
+  are adversarially refereed before scoring. Three retracted claims and the
+  bugs the checks caught are part of the record, deliberately.
+
+What this repository does **not** claim: entangled-quantum computation
+(ceiling measured at CHSH 2), exponential state (polynomial information,
+stated with the correction), or victory over per-problem engineered
+cluster-move solvers (the named open baseline).
+
 ## Core idea
 
 A conventional logical element is usually presented through one selected value. A physical body can expose a family of relational responses at the same time:
@@ -103,12 +144,22 @@ See [`docs/RESULTS.md`](docs/RESULTS.md) for the exact scope and limitations of 
 
 ```text
 src/nspc/        reusable GF(3), projection, channel and network primitives
-experiments/     reproducible simulations
+cpp/             compiled experiments (C++/CUDA); every binary has --self-check
+experiments/     reproducible Python simulations
+sdk/             IR spec, development rules, domain lowerings, conformance
 results/data/    recorded CSV outputs
 results/figures/ generated plots
 results/reports/ per-experiment technical notes
-docs/            theory, results, hardware path and roadmap
+docs/            findings, results log, standards, theory, hardware path
 tests/           mathematical invariants and regression tests
+```
+
+The compiled experiments build with plain `g++ -O3 -march=native -std=c++17`
+(CUDA ones with `nvcc`); run `--self-check` before trusting any of them:
+
+```bash
+g++ -O3 -march=native -std=c++17 -o nspc_register cpp/nspc_projection_register.cpp
+./nspc_register --self-check && ./nspc_register --amplitude-check
 ```
 
 ## Run

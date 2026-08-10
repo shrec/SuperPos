@@ -1,0 +1,144 @@
+# Findings — the canonical current state
+
+`RESULTS.md` is the chronological log: every experiment, every reversal, every
+retraction left in place. This file is the other view — **what currently
+stands**, what was withdrawn, and what is open. When the two disagree, the log
+wins and this file is out of date; update it.
+
+Status labels: **established** (measured, self-checked, survives its referee
+pass), **retracted** (published then withdrawn, see log for where), **open**
+(named but not measured).
+
+---
+
+## Established
+
+### 1. The measurement discipline
+`MEASUREMENT_STANDARD.md` — eight binding rules born from three real
+unequal-budget failures. The question is always time-to-solution at stated
+quality with stated resources; fixed-work grids cannot report failure. Every
+harness ships a `--self-check`; results without it are not results. The
+standard is not decoration: its checks caught two inverted-sign bugs, one
+integrator instability, and one wrong-reference bug before anything was
+published, and its referee passes reversed one experiment's design before it
+ran.
+
+### 2. The projection register (`cpp/nspc_projection_register.cpp`)
+The project's primitive, implemented as stated: a body whose value is not
+stored but produced by the direction it is read from.
+
+- **The reading is relational** — rotating body and observer together changes
+  nothing (measured over 512 directions × 16 rotations).
+- **The ternary band is physics, not a parameter**: a coin reads its rim when
+  `tan θ > πr/4h`; measured rim share matches `1/√(1+(πr/4h)²)` at four aspect
+  ratios to 0.01.
+- **One body is one qubit, exactly**: Born rule to 3×10⁻¹⁶, gates as
+  rotations, `HH|0⟩ = |0⟩` at P = 1.000000 (real interference). This is a
+  theorem (single qubits admit local hidden-variable models), stated as such.
+- **The ceiling is CHSH 2, measured**: settings search converges
+  1.73 → 1.99 toward 2 and never passes it. No entanglement; the correlation
+  between bodies is shared geometry, and no-signalling holds.
+- **Capacity**: `k` reading directions produce `capacity(1)^k` distinct words
+  (measured 477 ≈ 22² at N=2) at constant storage — but those words carry only
+  polynomially much extractable information (`O(D²)` cells per body). Stated
+  as: exponentially many distinct readings, polynomially much information.
+
+### 3. The fused projection kernel (`cpp/nspc_projection_kernel.cu`, exp 40)
+`ternary(Q·Aᵀ)` against cuBLAS-plus-quantize on an RTX 5060 Ti: **10.2× at
+D=3**, decaying as 1/D to parity past D≈384, zero disagreements through D=256.
+183–211 billion readings/s, linear in body count. **Past 4M bodies the
+baseline cannot run at all** (its score matrix exceeds the card); the fused
+kernel never materializes it. Advantage region: low-dimensional,
+many-query, symbol-output workloads — 3D geometry, beamforming, hashing after
+dimension reduction, correlated sampling.
+
+### 4. CPU solver verdicts (exp 39, the compiled fair harness)
+On sparse local Ising/MRF families, compiled and budget-matched:
+simulated annealing solves 84/84, projection relaxation 54/84 at worse PAR10
+and 17× the memory. Projection > ICM and BP survives everywhere. The
+factor-graph solver line is closed on CPU; what survives of it is the
+structural work (treewidth/separator results, exp 27/37/38).
+
+### 5. Weight and gravity (`cpp/nspc_weighted_dynamics.cpp`, exp 41)
+- **Uniform mass buys nothing** — equivalence principle, verified to 2×10⁻¹⁷.
+- **Displaced weight is a programmable Born rule**: P(face) ∝ area × e^(−E/kT),
+  Langevin matching closed-form quadrature at all temperatures.
+- **Displaced weight is why orientational coupling exists**: the first
+  non-separable term is dipole-dipole at δ²/s³, carried by the weights.
+- **Hardware audit** (referee-confirmed): desk-scale coin–coin gravity beats
+  kT by 10⁵ but oscillates on a 54-hour period; Earth-field bias runs at Hz;
+  magnets give the same 1/s³ algebra ten orders stronger. Gravity is the
+  model; magnets are the implementation.
+
+### 6. The relational computation law (exps 42–44)
+`RELATIONAL_COMPUTATION.md` — the consolidated statement. In brief:
+
+- On locally-navigable landscapes, simulating relations is pure overhead:
+  binary annealing wins 24–102× (42, tuned and refereed).
+- On landscapes requiring collective moves, the relational representation is
+  the only one of the two that works: **0/75 vs 75/75** (42b).
+- The mechanism is measured (43): binary pays a volume barrier
+  (`~W_int·k²/2`, confirmed 30 vs 32 at k=8), relational pays a boundary
+  barrier (0.25–3 across all k and W_int) because the rigid rotation is the
+  Laplacian zero mode and the trap is a ridge of the continuous landscape.
+- Two invariants govern it (44): **cutwidth** for binary, **spectral
+  stiffness W·λ₂** for relational; success collapses onto two dimensionless
+  axes X = W_int·λ₂/W_b, Y = T·b·W_b/k across five topologies including the
+  dumbbell stress test. Softness is a time multiplier, not a wall.
+- **Collective coordinates are discovered, not designed**: on irregular
+  hierarchical instances the dynamics rigidifies exactly the planted clusters
+  (R ≈ 0.95 vs 0.30 null) knowing only the couplings.
+- Momentum is not the mechanism (inertia null, twice); 16-bit phases and an
+  8 KB sine table preserve everything (packed variant).
+
+### 7. The early projection-code results (experiments 01–09)
+The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
+die orientation code, and the synchronous-relaxation results stand as stated
+in the log and the README.
+
+---
+
+## Retracted — and where the retraction lives
+
+| claim | where retracted |
+|---|---|
+| CPU projection beats annealing on synthetic families (exps 22, 23, 26, 30, 38) | exp 39 entry |
+| exp 33's absolute optimality claims (DEE bugs) | exp 33/35 entries |
+| GPU "annealing wins" (a 4× restart handicap I introduced) | GPU entries |
+| "The state space is polynomial, full stop" — incomplete | capacity-law section, QUANTUM_CORRESPONDENCE |
+| "N^{2N} words ≈ quantum-scale state" — misleading as a state comparison | correction section, QUANTUM_CORRESPONDENCE |
+| Exponential-capacity-per-body (3^D) — never true; O(D²) cells | exp 41 referee correction |
+| "mass as inertia" in first-order dynamics — it is mobility | exp 42/42b entries |
+
+## Open
+
+1. **Cluster-move binary baseline** (Swendsen–Wang / Houdayer, plus generic
+   online cluster discovery) against the relational solver on the barrier and
+   irregular families — the comparison that prices what the phase dynamics
+   gets natively. Named in 42b; the single most important open fairness item.
+2. **Multi-cluster landscapes**: the phase-diagram collapse is established on
+   two-cluster escapes; full landscapes with many interacting clusters are
+   not yet measured against the (X, Y) law.
+3. **Real-data ports**: protein design (exp 32 win) and PDB packing (exp 31
+   tie) remain Python-only — neither confirmed nor retracted.
+4. **B2 vector search** against LSH incumbents on public benchmarks, in the
+   reduced-dimension regime where the kernel holds 2.9–5.8×.
+5. **B5 group-restricted orientations** — arithmetic as lookup; one
+   accuracy-versus-time trade decides it.
+6. **GPU port of the relational dynamics** (the 42-referee's SIMD note:
+   the Jacobi loop's vectorizability is part of the relational claim).
+7. Research-queue items 2 and 5–8 (symmetry, CELAR/FAP, exact bounds,
+   marginal-polytope prediction, trajectory geometry).
+
+## Where things live
+
+| document | role |
+|---|---|
+| `RESULTS.md` | chronological log, retractions in place |
+| `FINDINGS.md` | this file — current state |
+| `MEASUREMENT_STANDARD.md` | the eight rules and the pre-run checklist |
+| `RELATIONAL_COMPUTATION.md` | the exp 42–44 law, consolidated |
+| `QUANTUM_CORRESPONDENCE.md` | the quantum dictionary, exact/partial/absent, with corrections |
+| `ADVANTAGE_MAP.md` | advantages, bridges, and their statuses |
+| `RESEARCH_QUEUE.md` | open threads with falsification criteria |
+| `cpp/` | all compiled experiments; every binary has `--self-check` |
