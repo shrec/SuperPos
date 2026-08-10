@@ -2494,3 +2494,55 @@ rate, and its structure is informative:
 
 Conjecture 5.4's ledger: five operationalizations, four failures, one
 partial success that localizes what is still missing.
+
+---
+
+## Experiment 55 — the time machine, two ways: the correction wants to live
+inside the dynamics
+
+The owner's idea, made computational: physics does not rewind time, but a
+computation can rewind STATE — and the first timeline's failure teaches
+exactly where, which cluster, and how late. Two realizations of the same
+causal-correction primitive, measured on identical seeds (baseline: 34/50
+cascades complete):
+
+**Arm A — online local rewind.** The exp-54 detector runs inside the
+dynamics: when a cluster's upstream has flipped but the cluster has not
+moved within the expected rotation time, ITS schedule alone is rewound —
+Ks locally reopened for a window, then rejoined to the global ramp. Bounded
+at 3 rescues per cluster.
+
+**Arm B — checkpoint rollback with future-derived correction.** Timeline 1
+runs normally, saving (state, PRNG-state) checkpoints every 512 steps. On
+failure it has learned t_front and the locked cluster; timeline 2 restores
+the checkpoint just before the front's arrival — the identical past, byte
+for byte, PRNG included — and replays it holding that one cluster's Ks open
+until the front has arrived and acted. Up to two rollbacks.
+
+| arm | completed /50 | stalls converted | cost |
+|---|---:|---:|---|
+| baseline | 34 | — | — |
+| A: online rewind | **46** | 13 (1 success broken) | ~0 extra compute, 3.3 rescues/run |
+| B: causal rollback | 37 | 3 | +61% compute, 0.88 rollbacks/run |
+
+**Both arms convert stalls, which is the causal confirmation the mechanism
+lacked**: an intervention built on the late-drive reading (exps 49/54)
+works, so the reading is right — stalls ARE late drive against a closed
+pinning, demonstrated by intervention, not correlation.
+
+**And the comparison teaches the architecture lesson.** Arm B fixes one
+cluster per timeline, at the price of replaying the tail of the run; but in
+a cascade, lateness COMPOUNDS — rescue cluster 4 and the front reaches
+cluster 5 even later, against an even more closed lock, and the stall
+migrates downstream faster than two rollbacks can chase it. Arm A supplies
+the same causal correction wherever and whenever the detector fires,
+inside the run, at essentially no extra cost. The time machine works best
+not as "rewind the tape" but as **"carry the corrector with you"**: the
+detector-correction pair belongs inside the cell, always on — which is
+also precisely what a per-cell controller in the level-2 hardware would
+be. Rollback remains the right tool when the correction cannot be local
+(a genuinely global mistake), and its determinism (state + PRNG snapshot)
+is what makes the replay exact.
+
+Scope: one landscape, 50 seeds, detector thresholds (300-step detection,
+400-step reopening, 3 rescues) not tuned — first values tried.

@@ -126,7 +126,17 @@ under a unified strict convention the float reference drops 19/25 → 13/25.
 Corrected comparison: float 13/25, integer ~8/25 (cbits 3–12); the residual
 ~2σ gap is open.
 
-### 10. The early projection-code results (experiments 01–09)
+### 10. The causal corrector (exp 55)
+The stall mechanism is confirmed by intervention: an always-on local
+detector-corrector (upstream flipped ∧ no motion ∧ rotation time elapsed →
+reopen that cluster's Ks) lifts cascade completion 34/50 → 46/50 at ~zero
+extra cost, while checkpoint rollback with future-derived correction —
+exact state+PRNG replay — converts only 3 stalls at +61% compute, because
+lateness compounds downstream. The correction belongs inside the cell,
+always on: the level-2 hardware's per-cell controller, measured before it
+is built.
+
+### 11. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.

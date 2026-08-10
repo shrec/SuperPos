@@ -213,6 +213,18 @@ ramp. Sixth operationalization (named, untested): the useful window's
 duration or integrated directed drive. Ledger: five tests, four failures,
 one partial success.
 
+*Status (exp 55, intervention): the late-drive mechanism is confirmed
+CAUSALLY.* Two interventions built on it both convert stalls: an online
+local schedule rewind (detector fires → that cluster's `K_s` reopened)
+lifts completion 34/50 → 46/50 converting 13 stalls at ~zero extra
+compute; a checkpoint rollback with future-derived correction (identical
+past restored, PRNG included, one cluster's `K_s` held open until the
+observed `t_front`) lifts 34/50 → 37/50 at +61% compute — in a cascade,
+lateness compounds downstream faster than single-target rollbacks can
+chase. The conjecture's mechanism component is settled by intervention;
+only its *prediction* component (who will stall, before it happens)
+remains open at the sixth operationalization.
+
 ## 6. Sequential collective computation
 
 **Definition 6.1 (cascade instance).** A chain of `m` clusters, internal

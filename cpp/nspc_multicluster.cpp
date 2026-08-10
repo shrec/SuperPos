@@ -225,7 +225,8 @@ struct ClusterTrace {
 static void relationalRun(const Landscape& L, int steps0, unsigned long long seed,
                           std::vector<signed char>& out,
                           std::vector<std::vector<int>>* flip_step,
-                          int qstates = 0, ClusterTrace* trace = nullptr) {
+                          int qstates = 0, ClusterTrace* trace = nullptr,
+                          bool rescue = false, int* rescues_out = nullptr) {
     const Graph& g = L.g;
     Rng rng(seed);
     std::vector<double> th((size_t)g.n), fresh((size_t)g.n);
@@ -249,6 +250,15 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
     const int m = (int)L.members.size();
     std::vector<int> sign((size_t)m, 0);
     if (flip_step) flip_step->assign((size_t)m, {});
+    // Local time machine (exp 55). Detector: upstream flipped, this cluster
+    // has not, and the expected rotation time has passed -- the exp 49/54
+    // late-drive signature. Correction: rewind THIS cluster's schedule --
+    // Ks = 0 locally for a window, then rejoin the global ramp. Bounded
+    // rescues per cluster so the run always terminates.
+    std::vector<int> down((size_t)m, 0), upstream_since((size_t)m, -1);
+    std::vector<int> rescue_until((size_t)m, -1), rescues_used((size_t)m, 0);
+    const int detect_after = 300, rescue_window = 400, max_rescues = 3;
+    int rescues_total = 0;
 
     out.assign((size_t)g.n, 1);
     for (int step = 0; step < steps; ++step) {
@@ -262,10 +272,31 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
             // field h contributes E = h cos(theta); descent adds +h sin(theta)
             // to the same "+ dt * torque" update used for the couplings.
             torque += g.field[v] * std::sin(th[v]);
-            torque -= ks * std::sin(2.0 * th[v]);
+            const double ks_v = (rescue && rescue_until[L.cluster_of[v]] > step)
+                                    ? 0.0 : ks;
+            torque -= ks_v * std::sin(2.0 * th[v]);
             fresh[v] = th[v] + dt * torque + std::sqrt(2.0 * temp * dt) * rng.normal();
         }
         std::swap(th, fresh);
+        if (rescue) {
+            for (int c = 0; c < m; ++c) {
+                double sx = 0.0;
+                for (int v : L.members[c]) sx += std::cos(th[v]);
+                down[c] = sx < 0.0;
+            }
+            for (int c = 1; c < m; ++c) {
+                if (down[c - 1] && !down[c]) {
+                    if (upstream_since[c] < 0) upstream_since[c] = step;
+                    if (step - upstream_since[c] > detect_after &&
+                        rescue_until[c] <= step && rescues_used[c] < max_rescues) {
+                        rescue_until[c] = step + rescue_window;
+                        ++rescues_used[c];
+                        ++rescues_total;
+                        upstream_since[c] = step + rescue_window;  // re-arm after
+                    }
+                } else if (!down[c - 1]) upstream_since[c] = -1;
+            }
+        }
         if (qstates > 0)
             for (int v = 0; v < g.n; ++v)
                 th[v] = qstep * std::round(th[v] / qstep);
@@ -348,6 +379,7 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
         }
     }
     for (int v = 0; v < g.n; ++v) out[v] = std::cos(th[v]) >= 0.0 ? 1 : -1;
+    if (rescues_out) *rescues_out = rescues_total;
     if (trace) {
         const int m2 = (int)L.members.size();
         const double samples = std::max(1.0, (double)(steps - steps / 8));
@@ -557,6 +589,108 @@ static Landscape makeEscapePair(unsigned long long seed) {
     return L;
 }
 
+
+// Experiment 55, arm B: checkpoint rollback with future-derived correction.
+// Not a restart -- causal backtracking. Timeline 1 runs normally, saving
+// (state, PRNG state) checkpoints; on failure it has LEARNED where the front
+// arrived (t_front) and which cluster locked too early. Timeline 2 restores
+// the checkpoint just before that moment -- the identical past, byte for
+// byte, PRNG included -- and replays it with one piece of knowledge from the
+// first timeline's future: the stalled cluster's Ks is held open until the
+// front has arrived and had time to act. Physics does not rewind time; a
+// computation rewinds state.
+struct RollbackResult { bool base_done, final_done; int rollbacks; double extra_frac; };
+
+static RollbackResult rollbackRun(const Landscape& L, int steps0,
+                                  unsigned long long seed) {
+    const Graph& g = L.g;
+    const int m = (int)L.members.size();
+    Rng rng(seed);
+    std::vector<double> th((size_t)g.n), fresh((size_t)g.n);
+    for (int v = 0; v < g.n; ++v) th[v] = rng.uniform() * 2.0 * M_PI;
+
+    double degree_w = 0.0;
+    for (int v = 0; v < g.n; ++v) {
+        double sum = std::fabs(g.field[v]);
+        for (int k = g.row[v]; k < g.row[v + 1]; ++k) sum += std::abs((double)g.adj_j[k]);
+        degree_w = std::max(degree_w, sum);
+    }
+    const double ks_max = 1.5, t_hot = 0.8, t_cold = 0.01;
+    const double dt = std::min(0.1, 1.5 / (2.0 * ks_max + degree_w));
+    const int steps = (int)std::lround(steps0 * 0.1 / dt);
+    const int snap_every = 512;
+
+    std::vector<std::vector<double>> snap_th;
+    std::vector<unsigned long long> snap_rng;
+    std::vector<int> snap_step;
+
+    std::vector<int> down((size_t)m, 0), t_front((size_t)m, -1);
+    // correction learned from a previous timeline: hold this cluster's Ks at
+    // zero until the given step, then rejoin the global ramp
+    int corrected_cluster = -1, hold_until = -1;
+
+    RollbackResult res{false, false, 0, 0.0};
+    int start_step = 0;
+    long long extra_steps = 0;
+
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        for (int c = 0; c < m; ++c) { down[c] = 0; t_front[c] = -1; }
+        if (attempt == 0) { snap_th.clear(); snap_rng.clear(); snap_step.clear(); }
+
+        for (int step = start_step; step < steps; ++step) {
+            if (attempt == 0 && step % snap_every == 0) {
+                snap_th.push_back(th);
+                snap_rng.push_back(rng.state);
+                snap_step.push_back(step);
+            }
+            const double frac = (steps > 1) ? (double)step / (steps - 1) : 1.0;
+            const double temp = t_hot * std::pow(t_cold / t_hot, frac);
+            const double ks = ks_max * frac;
+            for (int v = 0; v < g.n; ++v) {
+                double torque = 0.0;
+                for (int k = g.row[v]; k < g.row[v + 1]; ++k)
+                    torque += g.adj_j[k] * std::sin(th[v] - th[g.adj_v[k]]);
+                torque += g.field[v] * std::sin(th[v]);
+                const bool held = L.cluster_of[v] == corrected_cluster && step < hold_until;
+                torque -= (held ? 0.0 : ks) * std::sin(2.0 * th[v]);
+                fresh[v] = th[v] + dt * torque + std::sqrt(2.0 * temp * dt) * rng.normal();
+            }
+            std::swap(th, fresh);
+            for (int c = 0; c < m; ++c) {
+                double sx = 0.0;
+                for (int v : L.members[c]) sx += std::cos(th[v]);
+                down[c] = sx < 0.0;
+            }
+            for (int c = 1; c < m; ++c)
+                if (down[c - 1] && !down[c] && t_front[c] < 0) t_front[c] = step;
+            if (attempt > 0) ++extra_steps;
+        }
+
+        bool all = true;
+        for (int c = 0; c < m; ++c) all = all && down[c];
+        if (attempt == 0) res.base_done = all;
+        if (all) { res.final_done = true; break; }
+
+        // identify the front-face stall and its lateness; roll back to the
+        // checkpoint just before the front arrived, correct, replay.
+        int cstar = -1;
+        for (int c = 1; c < m; ++c)
+            if (down[c - 1] && !down[c]) { cstar = c; break; }
+        if (cstar < 0 || t_front[cstar] < 0) break;      // not a late-drive stall
+        int snap = 0;
+        for (size_t i = 0; i < snap_step.size(); ++i)
+            if (snap_step[i] <= std::max(0, t_front[cstar] - 200)) snap = (int)i;
+        th = snap_th[snap];
+        rng.state = snap_rng[snap];
+        start_step = snap_step[snap];
+        corrected_cluster = cstar;
+        hold_until = t_front[cstar] + 600;
+        ++res.rollbacks;
+    }
+    res.extra_frac = (double)extra_steps / steps;
+    return res;
+}
+
 // ------------------------------------------------------------ the landscapes
 
 // A ring of ten clusters, five topologies twice each, antiferro inter-cluster.
@@ -732,7 +866,7 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false, causal = false;
+    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false, causal = false, rescue_mode = false, rollback_mode = false;
     int seeds = 25;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -745,6 +879,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--timing")) timing = true;
         else if (!std::strcmp(argv[i], "--bisect")) bisect = true;
         else if (!std::strcmp(argv[i], "--causal")) causal = true;
+        else if (!std::strcmp(argv[i], "--rescue")) rescue_mode = true;
+        else if (!std::strcmp(argv[i], "--rollback")) rollback_mode = true;
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
     }
     if (check) return selfCheck();
@@ -916,6 +1052,73 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+
+
+
+    if (rollback_mode) {
+        // Arm B of experiment 55: causal rollback. Timeline 1 fails and
+        // thereby teaches (where, which cluster, when the front arrived);
+        // timeline 2 restores the identical past and replays with that one
+        // future-derived correction. Up to two rollbacks per seed.
+        Landscape L = makeCascadeLandscape(13ull);
+        int base_done = 0, final_done = 0, converted = 0;
+        long long rollbacks = 0;
+        double extra = 0.0;
+        for (int seed = 0; seed < seeds; ++seed) {
+            const RollbackResult r = rollbackRun(L, 8192, 500ull + seed);
+            if (r.base_done) ++base_done;
+            if (r.final_done) ++final_done;
+            if (!r.base_done && r.final_done) ++converted;
+            rollbacks += r.rollbacks;
+            extra += r.extra_frac;
+        }
+        std::printf("baseline_completed,%d,of,%d\n", base_done, seeds);
+        std::printf("with_rollback_completed,%d,of,%d\n", final_done, seeds);
+        std::printf("stalls_converted,%d\nmean_rollbacks,%.2f\nmean_extra_compute_frac,%.2f\n",
+                    converted, (double)rollbacks / seeds, extra / seeds);
+        return 0;
+    }
+
+    if (rescue_mode) {
+        // Experiment 55, the local time machine. Prediction fixed in advance:
+        // if stalls are late drive against a closed pinning (exps 49, 54),
+        // then locally rewinding the one late cluster's Ks and re-closing it
+        // should convert most stalls: completion 16/25 -> >= 22/25 at the
+        // original seeds. This is an INTERVENTION test of the mechanism: it
+        // either works or the late-drive reading is wrong.
+        Landscape L = makeCascadeLandscape(13ull);
+        const int m = (int)L.members.size();
+        int base_done = 0, rescue_done = 0, converted = 0, broken = 0;
+        long long rescues_sum = 0;
+        for (int seed = 0; seed < seeds; ++seed) {
+            std::vector<signed char> s;
+            relationalRun(L, 8192, 500ull + seed, s, nullptr, 0, nullptr, false);
+            bool base_all = true;
+            for (int c = 0; c < m; ++c) {
+                int total = 0;
+                for (int v : L.members[c]) total += s[v];
+                base_all = base_all && total < 0;
+            }
+            int rescues = 0;
+            relationalRun(L, 8192, 500ull + seed, s, nullptr, 0, nullptr, true, &rescues);
+            rescues_sum += rescues;
+            bool resc_all = true;
+            for (int c = 0; c < m; ++c) {
+                int total = 0;
+                for (int v : L.members[c]) total += s[v];
+                resc_all = resc_all && total < 0;
+            }
+            if (base_all) ++base_done;
+            if (resc_all) ++rescue_done;
+            if (!base_all && resc_all) ++converted;
+            if (base_all && !resc_all) ++broken;
+        }
+        std::printf("baseline_completed,%d,of,%d\n", base_done, seeds);
+        std::printf("rescue_completed,%d,of,%d\n", rescue_done, seeds);
+        std::printf("stalls_converted,%d\nsuccesses_broken,%d\nmean_rescues_per_run,%.2f\n",
+                    converted, broken, (double)rescues_sum / seeds);
+        return 0;
+    }
 
     if (causal) {
         // Fifth operationalization of Conjecture 5.4: predict flip iff the
