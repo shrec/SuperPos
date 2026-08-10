@@ -34,6 +34,7 @@
 // ============================================================================
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -878,8 +879,8 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false, causal = false, rescue_mode = false, rollback_mode = false, vectors = false;
-    int seeds = 25;
+    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false, causal = false, rescue_mode = false, rollback_mode = false, vectors = false, passcost = false, cascade_fair = false;
+    int seeds = 25, instances = 8;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
         else if (!std::strcmp(argv[i], "--predict")) predict = true;
@@ -894,6 +895,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--rescue")) rescue_mode = true;
         else if (!std::strcmp(argv[i], "--rollback")) rollback_mode = true;
         else if (!std::strcmp(argv[i], "--vectors")) vectors = true;
+        else if (!std::strcmp(argv[i], "--passcost")) passcost = true;
+        else if (!std::strcmp(argv[i], "--cascade-fair")) cascade_fair = true;
+        else if (!std::strcmp(argv[i], "--instances") && i + 1 < argc)
+            instances = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
     }
     if (check) return selfCheck();
@@ -1547,6 +1552,92 @@ int main(int argc, char** argv) {
                             rel[c].correct / seeds, bin[c].correct / seeds);
             }
         }
+        return 0;
+    }
+
+    if (passcost) {
+        // Rule 3 of MEASUREMENT_STANDARD: equal budget is equal MEASURED
+        // wall clock, never equal iteration count. The --cascade mode compares
+        // the two solvers at equal PASSES, and its own comment says so. This
+        // mode measures what a pass actually costs on each side, which is the
+        // number that says how badly that comparison was funded.
+        Landscape L = makeCascadeLandscape(13ull);
+        const int steps = 2048, reps = 8;
+        std::vector<signed char> s1, s2;
+        double sink = 0.0;
+        auto t0 = std::chrono::steady_clock::now();
+        for (int r = 0; r < reps; ++r) { relationalRun(L, steps, 500ull + r, s1, nullptr); sink += s1[0]; }
+        auto t1 = std::chrono::steady_clock::now();
+        for (int r = 0; r < reps; ++r) { binaryRun(L, steps, 500ull + r, 1.6, 0.005, s2); sink += s2[0]; }
+        auto t2 = std::chrono::steady_clock::now();
+        const double rel_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        const double bin_ms = std::chrono::duration<double, std::milli>(t2 - t1).count();
+        std::printf("passcost,steps,%d,reps,%d,relational_ms,%.3f,binary_ms,%.3f,"
+                    "rel_ns_per_pass,%.1f,bin_ns_per_pass,%.1f,ratio,%.2f%s\n",
+                    steps, reps, rel_ms, bin_ms,
+                    rel_ms * 1e6 / (reps * steps), bin_ms * 1e6 / (reps * steps),
+                    rel_ms / bin_ms, sink < -1e18 ? " " : "");
+        return 0;
+    }
+
+    if (cascade_fair) {
+        // The --cascade comparison above funds the two solvers at equal PASSES
+        // and says so in its own comment. A relational pass costs 11.4x a
+        // binary pass on this instance (--passcost), so the relational side was
+        // handed 11.4x the wall clock -- the unequal-budget error, in the
+        // direction that flatters this project's own claim, for the fourth
+        // time in this repository.
+        //
+        // This mode is the same question funded correctly: per-instance
+        // calibration of both per-pass costs, binary given the pass count that
+        // buys it the SAME measured wall clock, and an ensemble of instances
+        // rather than the single hard-coded seed 13. Failures are rows.
+        std::printf("instance,rel_ns_pass,bin_ns_pass,ratio,bin_passes,"
+                    "rel_solved,bin_solved,of\n");
+        int rel_tot = 0, bin_tot = 0, n_inst = 0;
+        for (int inst = 0; inst < instances; ++inst) {
+            Landscape L = makeCascadeLandscape(13ull + (unsigned long long)inst);
+            const int m = (int)L.members.size();
+            // calibrate on this instance, both solvers, same machine, same run
+            std::vector<signed char> sc;
+            double sink = 0.0;
+            const int cal = 512, calreps = 4;
+            auto t0 = std::chrono::steady_clock::now();
+            for (int r = 0; r < calreps; ++r) { relationalRun(L, cal, 900ull + r, sc, nullptr); sink += sc[0]; }
+            auto t1 = std::chrono::steady_clock::now();
+            for (int r = 0; r < calreps; ++r) { binaryRun(L, cal, 900ull + r, 1.6, 0.005, sc); sink += sc[0]; }
+            auto t2 = std::chrono::steady_clock::now();
+            const double rel_ns = std::chrono::duration<double, std::nano>(t1 - t0).count() / (calreps * cal);
+            const double bin_ns = std::chrono::duration<double, std::nano>(t2 - t1).count() / (calreps * cal);
+            const int bin_passes = (int)std::llround(8192.0 * rel_ns / bin_ns);
+
+            auto all_down = [&](const std::vector<signed char>& s) {
+                for (int c = 0; c < m; ++c) {
+                    int total = 0;
+                    for (int v : L.members[c]) total += s[v];
+                    if (total >= 0) return false;
+                }
+                return true;
+            };
+            int rel_ok = 0, bin_ok = 0;
+            for (int seed = 0; seed < seeds; ++seed) {
+                std::vector<signed char> s;
+                relationalRun(L, 8192, 500ull + seed, s, nullptr);
+                if (all_down(s)) ++rel_ok;
+            }
+            for (int seed = 0; seed < seeds; ++seed) {
+                std::vector<signed char> s;
+                binaryRun(L, bin_passes, 500ull + seed, 1.6, 0.005, s);
+                if (all_down(s)) ++bin_ok;
+            }
+            std::printf("%d,%.1f,%.1f,%.2f,%d,%d,%d,%d\n", inst, rel_ns, bin_ns,
+                        rel_ns / bin_ns, bin_passes, rel_ok, bin_ok, seeds);
+            std::fflush(stdout);
+            rel_tot += rel_ok; bin_tot += bin_ok; ++n_inst;
+            if (sink < -1e18) std::printf(" ");
+        }
+        std::printf("TOTAL,instances,%d,seeds_each,%d,relational,%d,binary,%d,of,%d\n",
+                    n_inst, seeds, rel_tot, bin_tot, n_inst * seeds);
         return 0;
     }
 

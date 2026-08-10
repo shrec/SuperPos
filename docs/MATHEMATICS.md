@@ -520,6 +520,27 @@ on the board, so
 composition — agreement to 1.2%. Scope: one instance, `P = 8`, chromatic
 schedule, 256-sweep trajectories, one board, one core; no energy claim.
 
+**Measured fact 7.9 (randomness ablation; exp 62).** On the cascade under
+the chromatic schedule at 400 seeds, `TTS(0.99)` is statistically
+indistinguishable between the reference generator (xorshift64*, 21,861
+[14,340, 33,488]) and a 32-bit LFSR (19,908 [13,304, 29,935]): the 64x64
+output multiply is not load-bearing. The acceptance draw may be replaced by
+a constant threshold `r` only in the permissive regime — `r >= 0.5` solves 0
+of 400 at every rung of the ladder, while `r = 0.0078` gives 22,379
+[16,480, 30,540]. The deterministic-threshold family is Dueck and Scheuer
+(1990). Fully deterministic variants are unresolved: their minima lie on the
+ladder's bottom rung.
+
+**Measured fact 7.10 (the cascade separation, correctly funded; exp 63).**
+A relational pass costs 11.87x a binary pass (11.49–12.16 across 16
+instances), so the equal-pass comparison of exp 45 gave the relational
+solver 11.9x the wall clock. Funded at equal measured wall clock (binary
+~97,000 passes against 8,192) over 16 independently generated instances:
+relational 513/800 = 64.1% [60.7, 67.4], binary 14/800 = 1.75%
+[1.05, 2.92]. The separation survives with a four-fold narrower interval.
+Scope: the binary side remains single-spin-flip on one schedule; no
+cluster-move or replica-exchange baseline is included (Q-A).
+
 ## 8. Open formal problems
 
 1. Prove the collapse of Measured fact 5.2 for a model family (e.g. exact

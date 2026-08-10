@@ -2999,3 +2999,133 @@ is a solver now, but a solver for a problem baked into its bitstream: the
 colouring, the edge tables and the acceptance ROM are configuration, not input.
 Nothing here says anything about the synchronous fabric, about other landscape
 families, or about energy (queue item Q-M, unchanged).
+
+---
+
+## Experiment 62 — the randomness ablation: the multiplier is unnecessary, the randomness is not
+
+The fabric spends 87.5% of every class step serialized through one 64x64
+multiplier, and that multiply exists **only** to scramble the xorshift output.
+So the owner's question — why a generator at all, why not a constant — splits
+into three separable axes, and each was measured rather than argued
+(`nspc_parallel_fabric --ablate`, cascade instance, chromatic schedule, 400
+seeds, ladder 32…8192 sweeps, `TTS(0.99)` per Definition 6.10, failures as
+rows):
+
+| variant | TTS(0.99) | 95% band | draws/update |
+|---|---:|---|---:|
+| **star + Metropolis + random** (reference) | 21,861 | [14,340, 33,488] | 1.974 |
+| **lfsr32** + Metropolis + random | **19,908** | [13,304, 29,935] | 1.974 |
+| plain (no output multiply) | 19,575\* | [6,681, 57,629] | 1.974 |
+| threshold r = 0.75 | **never solves** | — | 1.000 |
+| threshold r = 0.5 | 58,799 | [16,185, 214,631] | 1.000 |
+| threshold r = 0.125 | 29,229 | [20,650, 41,577] | 1.000 |
+| threshold r = 0.031 | 23,621 | [17,257, 32,492] | 1.000 |
+| **threshold r = 0.0078** | **22,379** | [16,480, 30,540] | 1.000 |
+| deterministic step only | 30,103 | [23,348, 39,007] | 0.973 |
+| **plain + deterministic step** | **21,255** | [15,768, 28,794] | 0.973 |
+| lfsr32 + deterministic step | 24,225 | [15,555, 37,913] | 0.973 |
+| deterministic but for init | 14,663\* | [5,722, 37,756] | 0.000 |
+| cheapest possible | 29,399\* | [8,093, 107,316] | 0.000 |
+
+\* minimum on the ladder's low edge — an upper bound, not a located optimum.
+
+**1. The generator's quality is not load-bearing; the multiplier is waste.**
+A 32-bit LFSR reaches `TTS = 19,908` [13,304, 29,935] against the reference's
+21,861 [14,340, 33,488] — both minima interior, bands almost coincident. The
+64x64 multiply consumes 20 of this part's 30 multiplier elements and 87.5% of
+every class step to scramble bits the dynamics cannot tell apart from a few
+XORs and shifts. That is the single largest piece of dead weight found in the
+hardware campaign.
+
+**2. The acceptance randomness IS load-bearing — but a constant can replace it
+if the constant is permissive enough.** This is where the intuition that
+"randomness might be overhead" fails and then partly recovers. The threshold
+rule accepts iff `exp(-dE/T) > r`, i.e. iff `dE < -T ln r`, so **larger r is
+greedier**. At r = 0.75 and r = 0.5 the solver never crosses the barrier at
+any schedule length on the ladder — 0 of 400, at every rung. Only as r falls
+does it recover, and at r = 0.0078 (`dE < 4.85 T`) it reaches 22,379
+[16,480, 30,540], indistinguishable from the reference. So the draw can go;
+the *tolerance for uphill moves* cannot.
+
+Prior art, and it is not ours: a constant acceptance threshold is Dueck and
+Scheuer's **Threshold Accepting** (1990), a known and frequently
+SA-competitive family. If this variant is used, it is used as theirs.
+
+**3. The proposal direction can be deterministic.** Plain generator with the
+parity rule `(sweep + v) & 1` gives 21,255 [15,768, 28,794] — the reference's
+band. Curiously the same deterministic rule on the *star* generator is worse
+(30,103), which is either an interaction or noise at this seed count and is
+not claimed either way.
+
+**4. What is NOT established.** Removing all three at once is unresolved, not
+refuted: the fully deterministic variants place their TTS minimum on the
+ladder's bottom rung with 2–4 solves of 400, so their numbers are upper bounds
+from a regime the ladder does not resolve. Deciding them needs rungs below 32
+sweeps, which the 32-plateau ROM cannot currently express.
+
+**Consequence for hardware.** A multiply-free per-lane generator is licensed
+by measurement. It is *not* being built on the Cyclone: the floor arithmetic
+says an EP4CE6 cannot pass parity regardless (queue item Q-J), so this result
+is banked for the part that arrives, where it removes both the multiplier
+bottleneck and — with a threshold acceptance — the 5,408-word acceptance ROM.
+
+Scope: one instance family, chromatic schedule, `q = 8`, 400 seeds, one
+target probability.
+
+---
+
+## Experiment 63 — auditing our own funding: the cascade comparison was mis-paid, and survives being paid properly
+
+An adversarial audit of the record asked where a claim is funded in the wrong
+currency. It found one, in this project's most-cited separation.
+
+**The defect, in the code's own words.** `nspc_multicluster.cpp --cascade`
+compares the relational and binary solvers and reports "how often binary's
+tuned anneal ends all-down **at equal passes**". Equal passes is not equal
+budget — that is Rule 3 of `MEASUREMENT_STANDARD.md`, written after this
+project made the same error three times. This is the fourth. Measured
+(`--passcost`, same machine, same instance, same run):
+
+    relational   7,557 - 8,290 ns per pass
+    binary         666 -   692 ns per pass
+    ratio                     11.87x  (11.49 - 12.16 over 16 instances)
+
+So at "equal passes" the relational solver was handed **11.9x the wall clock**
+of the solver it was being compared against, in the direction that flatters
+this project's own claim. A second defect compounded it: `makeCascadeLandscape`
+was called with a hard-coded `13ull`, so the "200 seeds" varied only the
+solver's dynamics seed — one instance, never an ensemble.
+
+**The correction.** `--cascade-fair`: per-instance calibration of both
+per-pass costs on the machine that will run them, binary given the pass count
+that buys it the same measured wall clock (~97,000 passes against the
+relational side's 8,192), and 16 independently generated instances.
+
+| | solved | rate | 95% band |
+|---|---:|---:|---|
+| relational, 8,192 passes | **513 / 800** | 64.1% | [60.7, 67.4] |
+| binary, ~97,000 passes (equal wall clock) | **14 / 800** | 1.75% | [1.05, 2.92] |
+
+Per instance the direction never reverses; binary's best instance is 3/50.
+
+**The verdict survives, and is now stronger than the claim it replaces.** The
+original headline was 16/25 versus 0/25 — 64.0% [44.5, 79.8] on one instance
+at equal passes. It is now 64.1% [60.7, 67.4] versus 1.75% [1.05, 2.92] across
+sixteen instances at equal measured wall clock. The point estimate did not
+move; the interval narrowed by a factor of four and the funding objection is
+gone.
+
+**What this does NOT fix.** The binary side is still single-spin-flip
+annealing on one hard-coded schedule (1.6 → 0.005) with no tuning grid, and no
+cluster-move, parallel-tempering or replica-exchange baseline exists anywhere
+in the record. Equal *funding* is now correct; equal *strength of opponent* is
+not established, and it is the largest remaining threat to the central claim
+(queue item **Q-A**). Giving a weak solver a fair budget is not the same as
+running a fair fight.
+
+**Method note.** This defect was found by an adversarial audit of the
+repository's own record, not by the work failing. The audit also produced one
+claim that verification refuted — that the measurement host is an i7-11700; it
+is an i5-14400F, read directly from `/proc/cpuinfo`. Both outcomes are the
+reason findings get checked before they get recorded.

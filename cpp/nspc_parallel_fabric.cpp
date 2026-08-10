@@ -461,12 +461,81 @@ static std::vector<int> fabricColor(const Graph& g, int& ncolors) {
 // synchronous schedule, the read state) differs. reverse_inclass exists only
 // for the self-check: a simultaneous class update must not depend on the
 // order the simulator happens to serialize it in.
+// --------------------------------------------------------- randomness ablation
+// The fabric spends 87.5% of every class step serialized through one 64x64
+// multiplier, and that multiply exists ONLY to scramble the xorshift output.
+// So the question is not "is randomness necessary" but "how much of it, and
+// how expensive must its generator be". Three separable axes, each measured:
+//
+//   Gen   where the bits come from.  Star  = xorshift64* (state * 2^64-odd
+//         constant, the reference; needs a 64x64 multiplier).  Plain =
+//         xorshift64 with NO output multiply -- pure shifts and XORs, about
+//         130 LEs and zero multipliers per lane.  Lfsr32 = a 32-bit xorshift,
+//         cheaper again.
+//   Acc   Metropolis draws and compares against the acceptance ROM. Threshold
+//         replaces the draw with a CONSTANT r: accept iff ROM[dE] > r*65536,
+//         i.e. iff dE is below a temperature-dependent cutoff. That is
+//         Dueck and Scheuer's Threshold Accepting (1990), a known and often
+//         SA-competitive family -- not a novelty, and prior art if it wins.
+//         In hardware it also deletes the 5,408-word ROM: the cutoff is one
+//         number per plateau.
+//   Step  the +-1 proposal direction. Random draws a bit; Alternate is the
+//         deterministic parity rule (sweep + v).
+//
+// Each draw removed is a request removed from the shared multiplier's queue,
+// which is why this ablation is a hardware experiment and not only a solver
+// one. What it cannot do is prove the mechanism survives: that is a
+// measurement, and TTS in sweeps is the thing that must not degrade.
+enum class Gen  { Star, Plain, Lfsr32 };
+enum class Acc  { Metropolis, Threshold };
+enum class Step { Random, Alternate };
+
+struct Variant {
+    Gen  gen  = Gen::Star;
+    Acc  acc  = Acc::Metropolis;
+    Step step = Step::Random;
+    unsigned thr = 32768;              // r = 0.5 in 1/65536 units
+    const char* name = "baseline";
+};
+
+// One generator behind one interface, so the schedule code is identical for
+// every variant and only the bit source changes.
+struct VarRng {
+    unsigned long long s64;
+    unsigned int       s32;
+    Gen gen;
+    VarRng(unsigned long long seed, Gen g)
+        : s64(seed ? seed : 0x9E3779B97F4A7C15ull),
+          s32((unsigned int)(seed ^ (seed >> 32)) ? (unsigned int)(seed ^ (seed >> 32))
+                                                  : 0x9E3779B9u),
+          gen(g) {}
+    unsigned long long next() {
+        if (gen == Gen::Lfsr32) {
+            s32 ^= s32 << 13; s32 ^= s32 >> 17; s32 ^= s32 << 5;
+            return (unsigned long long)s32 << 32;   // top 32 bits carry the value
+        }
+        s64 ^= s64 >> 12; s64 ^= s64 << 25; s64 ^= s64 >> 27;
+        return (gen == Gen::Star) ? s64 * 2685821657736338717ull : s64;
+    }
+    int    below8()  { return (int)(next() >> 61); }        // = below(8) for q = 8
+    bool   coin()    { return (next() >> 63) == 0ull; }     // = uniform() < 0.5
+    unsigned draw16(){ return (unsigned)((next() >> 48) & 0xFFFFu); }
+};
+static_assert(Cell::q == 8, "below8/coin/draw16 are the q = 8 forms of the reference Rng");
+
+// Draws actually consumed, counted rather than assumed: a variant's hardware
+// value is the requests it removes from the shared multiplier's queue, and
+// the acceptance draw is conditional on Delta-E > 0, which is a property of
+// the trajectory and not of the configuration.
+static long long g_draws_step = 0, g_draws_acc = 0, g_updates = 0;
+
 static void runScheduled(const Landscape& L, const Cell& cell, Sched sched,
                          int sweeps, unsigned long long seed,
                          const std::vector<int>& color,
                          const std::vector<std::vector<int>>& classes,
                          std::vector<int>& c_out, bool reverse_inclass = false,
-                         int cp_at = -1, std::vector<int>* cp_out = nullptr) {
+                         int cp_at = -1, std::vector<int>* cp_out = nullptr,
+                         Variant var = Variant()) {
     (void)color;
     const Graph& g = L.g;
     const int q = Cell::q;
@@ -492,24 +561,33 @@ static void runScheduled(const Landscape& L, const Cell& cell, Sched sched,
 
     // per-node streams: lane v starts from the (v+1)-th splitmix64 output
     unsigned long long sm = seed;
-    std::vector<Rng> rngs;
+    std::vector<VarRng> rngs;
     rngs.reserve((size_t)g.n);
-    for (int v = 0; v < g.n; ++v) rngs.emplace_back(splitmix64(sm));
-    for (int v = 0; v < g.n; ++v) c[v] = rngs[v].below(q);
+    for (int v = 0; v < g.n; ++v) rngs.emplace_back(splitmix64(sm), var.gen);
+    for (int v = 0; v < g.n; ++v) c[v] = rngs[v].below8();
 
-    // the one node-update the fabric performs, reading from `read`
+    // The one node-update the fabric performs, reading from `read`. Every
+    // variant executes exactly this, so a difference between variants is a
+    // difference in randomness and in nothing else.
+    int sweep_now = 0;
     auto decide = [&](int v, const std::vector<int>& read, const unsigned short* row) {
-        const int stepdir = (q == 2) ? 1 : (rngs[v].uniform() < 0.5 ? 1 : q - 1);
+        ++g_updates;
+        int stepdir;
+        if (var.step == Step::Random) { ++g_draws_step; stepdir = rngs[v].coin() ? 1 : q - 1; }
+        else                          { stepdir = ((sweep_now + v) & 1) ? 1 : q - 1; }
         const int prop = (read[v] + stepdir) % q;
         const int delta = cell.localE(g, read, v, prop) - cell.localE(g, read, v, read[v]);
-        if (delta <= 0 ||
-            (unsigned short)(rngs[v].next() >> 48) < row[std::min(delta, cell.dmax)])
-            return prop;
-        return read[v];
+        if (delta <= 0) return prop;
+        const unsigned short p_acc = row[std::min(delta, cell.dmax)];
+        bool take;
+        if (var.acc == Acc::Metropolis) { ++g_draws_acc; take = rngs[v].draw16() < p_acc; }
+        else                            { take = p_acc > var.thr; }
+        return take ? prop : read[v];
     };
 
     if (sched == Sched::SeqPerNode) {
         for (int sweep = 0; sweep < sweeps; ++sweep) {
+            sweep_now = sweep;
             const unsigned short* row = cell.romRow(sweep, sweeps);
             for (int v = 0; v < g.n; ++v) c[v] = decide(v, c, row);
         }
@@ -519,6 +597,7 @@ static void runScheduled(const Landscape& L, const Cell& cell, Sched sched,
             // romRow depends on the total length, so the first M sweeps of an
             // 8192-sweep anneal are not the M sweeps of an M-sweep anneal.
             if (sweep == cp_at && cp_out) *cp_out = c;
+            sweep_now = sweep;
             const unsigned short* row = cell.romRow(sweep, sweeps);
             for (const auto& cls : classes) {
                 // members are mutually non-adjacent: in-place update in any
@@ -533,6 +612,7 @@ static void runScheduled(const Landscape& L, const Cell& cell, Sched sched,
     } else {  // Synchronous
         std::vector<int> next((size_t)g.n);
         for (int sweep = 0; sweep < sweeps; ++sweep) {
+            sweep_now = sweep;
             const unsigned short* row = cell.romRow(sweep, sweeps);
             for (int v = 0; v < g.n; ++v) next[v] = decide(v, c, row);
             std::swap(c, next);
@@ -997,6 +1077,7 @@ int main(int argc, char** argv) {
     int seeds = 200, vec_sweeps = 8192;
     double burn = 0.0;
     int vec_runs = 400;
+    bool ablate = false;
     int solvecount = 0;
     unsigned long long vec_seed = 700ull;
     double p_target = 0.99;
@@ -1006,6 +1087,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--schedulers")) schedulers = true;
         else if (!std::strcmp(argv[i], "--vectors")) vectors = true;
         else if (!std::strcmp(argv[i], "--time")) timing = true;
+        else if (!std::strcmp(argv[i], "--ablate")) ablate = true;
         else if (!std::strcmp(argv[i], "--burn") && i + 1 < argc)
             burn = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--solvecount") && i + 1 < argc)
@@ -1021,6 +1103,100 @@ int main(int argc, char** argv) {
     }
     if (check) return selfCheck();
     if (vectors) return emitVectors(vec_seed, vec_sweeps, vec_runs);
+
+    if (ablate) {
+        // Does the mechanism need this randomness, and how much does each
+        // piece of it cost? Same instance, same cell, same chromatic schedule,
+        // same seeds, same ladder for every variant -- only the bit source and
+        // the acceptance rule change (standard rules 2-5). Failures are rows,
+        // never omissions (rule 1).
+        Landscape L = makeCascadeLandscape(13ull);
+        Cell cell;
+        cell.build(L.g);
+        int K = 0;
+        std::vector<int> color = fabricColor(L.g, K);
+        std::vector<std::vector<int>> classes((size_t)K);
+        for (int v = 0; v < L.g.n; ++v) classes[(size_t)color[v]].push_back(v);
+
+        const Variant vars[] = {
+            {Gen::Star,   Acc::Metropolis, Step::Random,    32768, "star+metro+rand (reference)"},
+            {Gen::Plain,  Acc::Metropolis, Step::Random,    32768, "plain (no output multiply)"},
+            {Gen::Lfsr32, Acc::Metropolis, Step::Random,    32768, "lfsr32"},
+            // The threshold rule accepts iff exp(-dE/T) > r, i.e. iff
+            // dE < -T*ln r: LARGER r is GREEDIER. The sweep therefore runs
+            // down, not up, and 0.5 is nowhere near the permissive end.
+            {Gen::Star,   Acc::Threshold,  Step::Random,    49152, "threshold r=0.75"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,    32768, "threshold r=0.5"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,    16384, "threshold r=0.25"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,     8192, "threshold r=0.125"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,     4096, "threshold r=0.0625"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,     2048, "threshold r=0.031"},
+            {Gen::Star,   Acc::Threshold,  Step::Random,      512, "threshold r=0.0078"},
+            {Gen::Star,   Acc::Metropolis, Step::Alternate, 32768, "deterministic step only"},
+            {Gen::Plain,  Acc::Threshold,  Step::Random,     4096, "plain + threshold r=0.0625"},
+            {Gen::Plain,  Acc::Metropolis, Step::Alternate, 32768, "plain + det step"},
+            {Gen::Lfsr32, Acc::Metropolis, Step::Alternate, 32768, "lfsr32 + det step"},
+            {Gen::Plain,  Acc::Threshold,  Step::Alternate,  4096, "deterministic but for init"},
+            {Gen::Lfsr32, Acc::Threshold,  Step::Alternate,  4096, "cheapest possible"},
+        };
+        const int NV = (int)(sizeof vars / sizeof vars[0]);
+        const int NL = 9;
+        const int ladder[NL] = {32, 64, 128, 256, 512, 1024, 2048, 4096, 8192};
+
+        std::printf("variant,sweeps,solved,of\n");
+        std::vector<std::vector<int>> solves((size_t)NV, std::vector<int>((size_t)NL, 0));
+        std::vector<double> dstep((size_t)NV, 0.0), dacc((size_t)NV, 0.0);
+        for (int vi = 0; vi < NV; ++vi) {
+            g_draws_step = g_draws_acc = g_updates = 0;
+            for (int ti = 0; ti < NL; ++ti) {
+                int done_n = 0;
+                for (int s = 0; s < seeds; ++s) {
+                    std::vector<int> c;
+                    std::vector<signed char> sv;
+                    runScheduled(L, cell, Sched::Chromatic, ladder[ti], 700ull + s,
+                                 color, classes, c, false, -1, nullptr, vars[vi]);
+                    readout(c, sv);
+                    if (solved(L, sv)) ++done_n;
+                }
+                solves[(size_t)vi][(size_t)ti] = done_n;
+                std::printf("%s,%d,%d,%d\n", vars[vi].name, ladder[ti], done_n, seeds);
+                std::fflush(stdout);
+            }
+            dstep[(size_t)vi] = (double)g_draws_step / (double)g_updates;
+            dacc[(size_t)vi]  = (double)g_draws_acc  / (double)g_updates;
+        }
+
+        std::printf("\nvariant,best_sweeps,solved,of,TTS%.2f_sweeps,TTS_lo95,TTS_hi95,"
+                    "draws_per_update,step_draws,acc_draws,min_at\n", p_target);
+        for (int vi = 0; vi < NV; ++vi) {
+            int best_ti = -1;
+            double best = -1.0;
+            for (int ti = 0; ti < NL; ++ti) {
+                const double v = tts((double)ladder[ti],
+                                     (double)solves[(size_t)vi][(size_t)ti] / seeds, p_target);
+                if (v > 0 && (best < 0 || v < best)) { best = v; best_ti = ti; }
+            }
+            if (best_ti < 0) {
+                std::printf("%s,none_solved,0,%d,-,-,-,%.3f,%.3f,%.3f,-\n", vars[vi].name,
+                            seeds, dstep[(size_t)vi] + dacc[(size_t)vi],
+                            dstep[(size_t)vi], dacc[(size_t)vi]);
+                continue;
+            }
+            double lo, hi;
+            wilson(solves[(size_t)vi][(size_t)best_ti], seeds, lo, hi);
+            const double t_lo = tts((double)ladder[best_ti], hi, p_target);
+            const double t_hi = tts((double)ladder[best_ti], lo, p_target);
+            const char* at = best_ti == 0 ? "edge_low(upper_bound)"
+                             : best_ti == NL - 1 ? "edge_high" : "interior";
+            std::printf("%s,%d,%d,%d,%.0f,%.0f,%.0f,%.3f,%.3f,%.3f,%s\n",
+                        vars[vi].name, ladder[best_ti],
+                        solves[(size_t)vi][(size_t)best_ti], seeds, best, t_lo,
+                        t_hi < 0 ? -1.0 : t_hi,
+                        dstep[(size_t)vi] + dacc[(size_t)vi],
+                        dstep[(size_t)vi], dacc[(size_t)vi], at);
+        }
+        return 0;
+    }
 
     if (solvecount > 0) {
         // The exact number the on-chip restart harness must reproduce. Runs

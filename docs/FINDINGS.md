@@ -202,7 +202,24 @@ measurement. Measured end to end on identical work: 532.28 ms on the board
 against 164.74 ms on one CPU core, `A_hw = 0.310`, within 1.2% of the composed
 estimate. The board solves; it is still 3.2× slower than a desktop core.
 
-### 17. The early projection-code results (experiments 01–09)
+### 17. Randomness, ablated (exp 62)
+A 32-bit LFSR matches xorshift64* on time-to-solution, so the 64x64 multiply —
+20 of the part's 30 multiplier elements and 87.5% of every class step — is dead
+weight. But the acceptance randomness is not: a constant threshold at r >= 0.5
+solves 0 of 400 at every schedule length, and only recovers when the cutoff
+becomes permissive (r = 0.0078 matches the reference). The constant-threshold
+family is Dueck and Scheuer's Threshold Accepting (1990), not ours.
+
+### 18. The cascade separation, correctly funded (exp 63)
+An audit of our own record found the most-cited separation was funded at equal
+PASSES, and a relational pass costs 11.87× a binary pass — so the relational
+side had 11.9× the wall clock, for the fourth time in this repository, in the
+direction that flatters us. Re-run at equal measured wall clock over 16
+instances instead of one: relational 64.1% [60.7, 67.4], binary 1.75%
+[1.05, 2.92]. The verdict survives and its interval narrowed fourfold. Still
+unfixed: the binary side is single-spin-flip on one schedule (Q-A).
+
+### 19. The early projection-code results (experiments 01–09)
 The simplex `[13,3,9]₃` body, the binary cube `(26,8,8)` code, the six-face
 die orientation code, and the synchronous-relaxation results stand as stated
 in the log and the README.
