@@ -2290,3 +2290,67 @@ edges (pi is not a grid angle) — a target-definition artifact; q=4's
 barrier (25.0) exceeds the ideal-ordering prediction (15.0), consistent
 with finite-temperature Metropolis not following optimal orderings; one
 landscape instance per mode, 25 seeds.
+
+---
+
+## Experiment 49 — event-window coherence: separation found, inverted, and
+it names the stall mechanism
+
+The third stall statistic, C_tau(D) = |sum tau| / sum |tau| over sliding
+64-sample windows (peak per cluster), finally separates the groups — in the
+opposite direction from the naive expectation:
+
+| group | median peak window coherence |
+|---|---:|
+| flipped | 0.937 |
+| stalled | **0.975** |
+
+Stalled clusters receive MORE sustained coherent torque, not less. The
+reading is mechanistic and consistent with Proposition 4.7: a cluster at
+the face of a dead front is pulled coherently by its flipped neighbor for
+the rest of the run — but the pull arrived after the Ks ramp restored the
+volume term, so it presses against a pinned cluster forever. **The stall
+mechanism is not missing drive; it is late drive.** The refined (fourth)
+operationalization of Conjecture 5.4 is therefore timing: the arrival of
+the first high-coherence window relative to Ks(t). Untested; recorded.
+
+---
+
+## Experiment 50 — the fully-integer cell: mechanism present, and an honest
+anomaly
+
+The complete datapath quantized as an ASIC cell would hold it: q = 8 state
+(3 bits), cosine table at cbits, integer Delta-E accumulator, acceptance as
+a 16-bit-threshold ROM indexed by (Delta-E, 32 temperature levels). Cascade
+completion, 25 seeds, float clock reference 19/25:
+
+| cbits | completed /25 | accumulator bits |
+|---:|---:|---:|
+| 12 | 10 | 17 |
+| 8 | 8-11 | 13 |
+| 5 | 8-12 | 10 |
+| 4 | 7-11 | 9 |
+| 3 | 4-7 | 8 |
+| 2 | 2-4 | 6 |
+
+(Ranges over the acceptance-bit and schedule-resolution diagnostics below.)
+
+Two findings and one open defect:
+
+**The mechanism does not vanish under full quantization.** At cbits >= 4
+the integer cell completes 7-12 of 25 — far above the q=4 floor (1/25) and
+the binary floor (0/25). A cell of 3-bit state + 4-bit cosine table +
+9-bit accumulator + small ROM carries collective cascade computation.
+
+**But it runs at roughly half the float clock's rate, and the cause is NOT
+identified.** The gap (10 vs 19 of 25) persists when the cosine table is
+made effectively exact (cbits = 12), when the temperature schedule is made
+per-sweep (8192 levels), and when the acceptance RNG is switched from low
+to high bits. Cosine precision, schedule quantization and RNG bit quality
+are each eliminated; what remains untested one-at-a-time is the acceptance
+ROM itself (truncation semantics, 16-bit resolution) against float
+acceptance in an otherwise-identical cell. Per the measurement standard
+this is recorded as an OPEN ANOMALY with a named bisection plan, and no
+hardware claim beyond "present but unexplained-weakened" is made.
+
+Scope: one landscape, 25 seeds, q = 8 only.

@@ -183,8 +183,20 @@ into equilibrium noise, and stalled clusters downstream of a dead front
 contribute pure equilibrium statistics indistinguishable from a flipped
 cluster's post-flip equilibrium. The conjecture remains open under an
 **event-aligned** statistic: the same quantities windowed around front
-arrival at each cluster. Two falsified operationalizations are the current
-state of this conjecture, per `DOCUMENTATION_STANDARD.md`.
+arrival at each cluster.
+
+*Status (exp 49, third test): the sliding-window coherence
+`C_τ(Δ) = |Σ_window τ| / Σ_window |τ|` (Δ = 64 samples) separates the
+groups — but INVERTED: stalled clusters peak at 0.975 against flipped
+clusters' 0.937.* A stalled cluster at the dead front's face receives
+*sustained* coherent torque from its flipped neighbor for the rest of the
+run — coherent drive that arrives after the `K_s` ramp has pinned the
+cluster (Prop 4.7's volume term). The stall mechanism is therefore not
+missing drive but **late drive**: the refined conjecture is that the
+predictor is the *arrival time* of the first high-`C_τ` window relative to
+the pinning schedule `K_s(t)`, and this is the fourth (untested)
+operationalization. Three tests, one inversion, one mechanistic reading —
+that is the recorded state.
 
 ## 6. Sequential collective computation
 

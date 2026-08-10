@@ -196,6 +196,14 @@ struct ClusterTrace {
     std::vector<double> y_eff, work, sum_tw, sum_t2, sum_w2, r_mean, r_min;
     std::vector<double> prev_phi;
     std::vector<int> flipped, have_prev;
+    // Event-window directional coherence C_tau(D) = |sum tau| / sum |tau|
+    // over a sliding window of WIN samples: ~1 for a coherent pull, ~0 for
+    // chaos. Whole-run integrals failed twice because the flip is a local
+    // event; the peak windowed coherence is the event-aligned statistic.
+    static constexpr int WIN = 64;
+    std::vector<double> ring;            // m x WIN circular buffers
+    std::vector<double> win_signed, win_abs, peak_coh;
+    std::vector<int> ring_pos, ring_full;
     void init(int m) {
         y_eff.assign((size_t)m, 0.0); work.assign((size_t)m, 0.0);
         sum_tw.assign((size_t)m, 0.0); sum_t2.assign((size_t)m, 0.0);
@@ -203,6 +211,10 @@ struct ClusterTrace {
         r_mean.assign((size_t)m, 0.0); r_min.assign((size_t)m, 1.0);
         prev_phi.assign((size_t)m, 0.0);
         flipped.assign((size_t)m, 0); have_prev.assign((size_t)m, 0);
+        ring.assign((size_t)m * WIN, 0.0);
+        win_signed.assign((size_t)m, 0.0); win_abs.assign((size_t)m, 0.0);
+        peak_coh.assign((size_t)m, 0.0);
+        ring_pos.assign((size_t)m, 0); ring_full.assign((size_t)m, 0);
     }
 };
 
@@ -281,6 +293,16 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
                 }
                 trace->prev_phi[c] = phi;
                 trace->have_prev[c] = 1;
+                const double tau_norm = torque_c / L.members[c].size();
+                double& old_val = trace->ring[(size_t)c * ClusterTrace::WIN + trace->ring_pos[c]];
+                trace->win_signed[c] += tau_norm - old_val;
+                trace->win_abs[c] += std::fabs(tau_norm) - std::fabs(old_val);
+                old_val = tau_norm;
+                trace->ring_pos[c] = (trace->ring_pos[c] + 1) % ClusterTrace::WIN;
+                if (trace->ring_pos[c] == 0) trace->ring_full[c] = 1;
+                if (trace->ring_full[c] && trace->win_abs[c] > 1e-9)
+                    trace->peak_coh[c] = std::max(trace->peak_coh[c],
+                        std::fabs(trace->win_signed[c]) / trace->win_abs[c]);
             }
         }
         if (flip_step) {
@@ -397,6 +419,79 @@ static void clockRun(const Landscape& L, int q, int sweeps, unsigned long long s
     for (int v = 0; v < g.n; ++v) {
         int d = c[v] % q; if (d < 0) d += q;
         out[v] = ctab[d] >= 0.0 ? 1 : -1;
+    }
+}
+
+
+// The fully-integer clock cell: not only the state but the entire datapath is
+// quantized, exactly as an ASIC/FPGA cell would hold it --
+//   state        c in [0, q)                        ceil(log2 q) bits
+//   cosine table ctab[j] = round(C cos(2 pi j/q)),  C = 2^(cbits-1) - 1
+//   couplings    J in {-1, +1}, field as small int
+//   Delta-E      integer accumulator, width = ceil(log2(2C(deg_max+|h|))) + 1
+//   acceptance   ROM of 16-bit thresholds indexed by (Delta-E, temperature
+//                step), 32 temperature levels: accept if rng16 < ROM[t][d].
+// No float touches the inner loop. This is the object whose survival decides
+// whether the level-2 prototype is a small digital cell.
+static void clockRunInt(const Landscape& L, int q, int sweeps, unsigned long long seed,
+                        double t_hot, double t_cold, int cbits,
+                        std::vector<signed char>& out, int* accum_bits = nullptr) {
+    const Graph& g = L.g;
+    Rng rng(seed);
+    const int C = (1 << (cbits - 1)) - 1;
+    std::vector<int> ctab((size_t)q);
+    for (int j = 0; j < q; ++j) ctab[j] = (int)std::lround(C * std::cos(2.0 * M_PI * j / q));
+    std::vector<int> hint((size_t)g.n);
+    int hmax = 0;
+    for (int v = 0; v < g.n; ++v) {
+        hint[v] = (int)std::lround(g.field[v]);
+        hmax = std::max(hmax, std::abs(hint[v]));
+    }
+    int deg_max = 0;
+    for (int v = 0; v < g.n; ++v) deg_max = std::max(deg_max, g.row[v + 1] - g.row[v]);
+    const int dmax = 2 * C * (deg_max + hmax);
+    if (accum_bits) {
+        int bits = 1;
+        while ((1 << bits) <= dmax) ++bits;
+        *accum_bits = bits + 1;                     // sign bit
+    }
+    const int TLEVELS = 32;
+    std::vector<unsigned short> rom((size_t)TLEVELS * (dmax + 1));
+    for (int t = 0; t < TLEVELS; ++t) {
+        const double frac = (double)t / (TLEVELS - 1);
+        const double temp = t_hot * std::pow(t_cold / t_hot, frac);
+        for (int d = 0; d <= dmax; ++d) {
+            const double a = std::exp(-((double)d / C) / temp) * 65536.0;
+            rom[(size_t)t * (dmax + 1) + d] =
+                (unsigned short)std::min(65535.0, std::max(0.0, a));
+        }
+    }
+    std::vector<int> c((size_t)g.n);
+    for (int v = 0; v < g.n; ++v) c[v] = rng.below(q);
+    auto localE = [&](int v, int cv) {
+        int e = 0;
+        for (int k = g.row[v]; k < g.row[v + 1]; ++k) {
+            int d = cv - c[g.adj_v[k]]; d %= q; if (d < 0) d += q;
+            e += g.adj_j[k] * ctab[d];
+        }
+        int d = cv % q; if (d < 0) d += q;
+        return e + hint[v] * ctab[d];
+    };
+    for (int sweep = 0; sweep < sweeps; ++sweep) {
+        const int t_idx = (int)((long long)sweep * (TLEVELS - 1) / std::max(1, sweeps - 1));
+        const unsigned short* row = &rom[(size_t)t_idx * (dmax + 1)];
+        for (int v = 0; v < g.n; ++v) {
+            const int stepdir = (q == 2) ? 1 : (rng.uniform() < 0.5 ? 1 : q - 1);
+            const int prop = (c[v] + stepdir) % q;
+            const int delta = localE(v, prop) - localE(v, c[v]);
+            if (delta <= 0 || (unsigned short)(rng.next() >> 48) < row[std::min(delta, dmax)])
+                c[v] = prop;
+        }
+    }
+    out.assign((size_t)g.n, 1);
+    for (int v = 0; v < g.n; ++v) {
+        int d = c[v] % q; if (d < 0) d += q;
+        out[v] = ctab[d] >= 0 ? 1 : -1;
     }
 }
 
@@ -600,7 +695,7 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false;
+    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false;
     int seeds = 25;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -609,11 +704,38 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--stall")) stall = true;
         else if (!std::strcmp(argv[i], "--bits")) bits_mode = true;
         else if (!std::strcmp(argv[i], "--qscan")) qscan = true;
+        else if (!std::strcmp(argv[i], "--datapath")) datapath = true;
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
     }
     if (check) return selfCheck();
 
 
+
+
+    if (datapath) {
+        // Does the mechanism survive the FULL integer datapath? q = 8, cosine
+        // table precision swept down, acceptance as a 16-bit ROM, integer
+        // accumulator. Reference: float clock at q=8 completed 19/25.
+        std::printf("cbits,cascade_completed,of,accumulator_bits,table_bytes\n");
+        Landscape LC = makeCascadeLandscape(13ull);
+        const int mc = (int)LC.members.size();
+        for (int cbits : {12, 8, 5, 4, 3, 2}) {
+            int done = 0, abits = 0;
+            for (int seed = 0; seed < seeds; ++seed) {
+                std::vector<signed char> s;
+                clockRunInt(LC, 8, 8192, 700ull + seed, 1.6, 0.005, cbits, s, &abits);
+                bool all = true;
+                for (int c = 0; c < mc; ++c) {
+                    int total = 0;
+                    for (int v : LC.members[c]) total += s[v];
+                    all = all && total < 0;
+                }
+                if (all) ++done;
+            }
+            std::printf("%d,%d,%d,%d,%d\n", cbits, done, seeds, abits, 8 * 2);
+        }
+        return 0;
+    }
 
     if (qscan) {
         // How many local states does the collective path need? Two dynamics:
@@ -688,7 +810,7 @@ int main(int argc, char** argv) {
         // separate stalled from flipped clusters. Falsified if they do not.
         Landscape L = makeCascadeLandscape(13ull);
         const int m = (int)L.members.size();
-        std::vector<double> yf, ys, rf, rs, wf, ws, cf, cs;
+        std::vector<double> yf, ys, rf, rs, wf, ws, cf, cs, pf, ps;
         int completed = 0;
         for (int seed = 0; seed < seeds; ++seed) {
             ClusterTrace tr;
@@ -702,9 +824,11 @@ int main(int argc, char** argv) {
                 const double corr = tr.sum_tw[c] /
                     std::max(1e-12, std::sqrt(tr.sum_t2[c] * tr.sum_w2[c]));
                 if (tr.flipped[c]) { yf.push_back(tr.y_eff[c]); rf.push_back(tr.r_min[c]);
-                                     wf.push_back(tr.work[c]); cf.push_back(corr); }
+                                     wf.push_back(tr.work[c]); cf.push_back(corr);
+                                     pf.push_back(tr.peak_coh[c]); }
                 else               { ys.push_back(tr.y_eff[c]); rs.push_back(tr.r_min[c]);
-                                     ws.push_back(tr.work[c]); cs.push_back(corr); }
+                                     ws.push_back(tr.work[c]); cs.push_back(corr);
+                                     ps.push_back(tr.peak_coh[c]); }
             }
         }
         auto med = [](std::vector<double> v) {
@@ -713,11 +837,12 @@ int main(int argc, char** argv) {
             return v[v.size() / 2];
         };
         std::printf("completed,%d,of,%d\n", completed, seeds);
-        std::printf("group,count,median_Y_eff,median_R_min,median_directed_work,median_tau_omega_corr\n");
-        std::printf("flipped,%zu,%.3f,%.3f,%.3f,%.3f\n", yf.size(), med(yf), med(rf),
-                    med(wf), med(cf));
-        std::printf("stalled,%zu,%.3f,%.3f,%.3f,%.3f\n", ys.size(), med(ys), med(rs),
-                    med(ws), med(cs));
+        std::printf("group,count,median_Y_eff,median_R_min,median_directed_work,"
+                    "median_tau_omega_corr,median_peak_window_coherence\n");
+        std::printf("flipped,%zu,%.3f,%.3f,%.3f,%.3f,%.3f\n", yf.size(), med(yf), med(rf),
+                    med(wf), med(cf), med(pf));
+        std::printf("stalled,%zu,%.3f,%.3f,%.3f,%.3f,%.3f\n", ys.size(), med(ys), med(rs),
+                    med(ws), med(cs), med(ps));
         return 0;
     }
 
