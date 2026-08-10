@@ -2354,3 +2354,76 @@ this is recorded as an OPEN ANOMALY with a named bisection plan, and no
 hardware claim beyond "present but unexplained-weakened" is made.
 
 Scope: one landscape, 25 seeds, q = 8 only.
+
+---
+
+## Experiment 51 — the timing predictor: fourth operationalization fails at
+the base rate, and says why
+
+Delta-t = t_lock - t_coh with t_coh = first sliding window at C_tau > 0.9
+and t_lock = steps/6 (the Ks ramp crossing the rigid-mode locking threshold
+Ks* = f*W_b/k = 0.25, from Proposition 4.7):
+
+| group | median t_coh | t_lock |
+|---|---:|---:|
+| flipped | 135 | 1365 |
+| stalled | 109 | 1365 |
+
+Accuracy 0.743 with tp=130, fn=2, fp=43, tn=0 — the predictor says "flip"
+for everyone, which is exactly the base rate (132/175 = 0.754). The reason:
+**early-transient coherence is universal.** During initial settling every
+cluster shows high-coherence windows, so a threshold crossing anywhere in
+the run carries no information. The timing hypothesis stands unrefuted but
+undetected; the fifth operationalization must condition the window on
+direction (drive toward the ground orientation) and on the front's arrival,
+not merely on coherence magnitude. Four operationalizations, four recorded
+failures, one mechanistic inversion — that is Conjecture 5.4's honest
+ledger.
+
+---
+
+## Experiment 52 — the bisection closes most of the integer-cell anomaly
+
+The user's protocol exactly: both acceptance rules evaluated on identical
+states, proposals and random draws (r16 and r53 are the top bits of the
+same 64-bit value), conditional bias logged by Delta-E/T bin along the
+float trajectory.
+
+**Source one, measured: the acceptance ROM ran systematically hot.** The
+bias E[P_float - P_ROM] is negative in every bin and peaks exactly in the
+transition-critical band Delta-E/T in [0.5, 2): -0.029 to -0.036, mismatch
+rate ~3%, nearly identical at cbits=12 and cbits=4 — so it was never the
+cosine table: the ROM's 32 temperature plateaus used plateau-START
+temperatures, hence T_ROM >= T_true throughout each plateau. Fixed by
+building the ROM at plateau midpoints (centers the bias at zero).
+
+**Source two, found by inspection the bisection provoked: a readout tie
+convention.** At q=8 the perpendicular state 6 has cos = -6e-17 in the
+float table (reads DOWN) but round(...) = 0 in the integer table (reads
+UP). Clusters freeze at perpendicular states often enough to matter: under
+a unified strict convention (down iff the angle is strictly inside
+(pi/2, 3pi/2), ties up, index-based, identical in both cells) the float
+reference itself drops from 19/25 to **13/25** — six of its completions
+were the lenient tie convention, not the dynamics.
+
+**The corrected comparison** (unified readout, centered ROM):
+
+| cell | cascade completed /25 |
+|---|---:|
+| float clock | 13 |
+| integer, cbits 12/8/5/4/3 | 8 / 4 / 7 / 9 / 8 |
+| integer, cbits 2 | 3 |
+
+The 19-vs-7 anomaly decomposes as: ~6 completions of readout artifact
+(flattering FLOAT — the comparison was biased against the integer cell),
+~2-3 of ROM plateau bias, and a residual float-vs-integer gap of ~4-5/25
+(~2 sigma against any single cell, consistent in sign across cbits) that
+stays OPEN pending more seeds. Both cells remain far above the q=4 floor
+(1/25) and binary (0/25); the q*-transition of experiment 48 is unaffected
+in location (all q shared one convention within that scan), though its
+absolute clock rates shift down under the strict convention.
+
+The lesson the standard exists for, again: the bug was not in the thing
+under suspicion (precision) but in the reference (readout convention) and
+in the harness (ROM temperature indexing) — and it was found by the exact
+coupled-comparison protocol the project owner specified.

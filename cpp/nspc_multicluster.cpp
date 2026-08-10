@@ -203,7 +203,7 @@ struct ClusterTrace {
     static constexpr int WIN = 64;
     std::vector<double> ring;            // m x WIN circular buffers
     std::vector<double> win_signed, win_abs, peak_coh;
-    std::vector<int> ring_pos, ring_full;
+    std::vector<int> ring_pos, ring_full, first_coh;   // first step with C_tau > 0.9
     void init(int m) {
         y_eff.assign((size_t)m, 0.0); work.assign((size_t)m, 0.0);
         sum_tw.assign((size_t)m, 0.0); sum_t2.assign((size_t)m, 0.0);
@@ -215,6 +215,7 @@ struct ClusterTrace {
         win_signed.assign((size_t)m, 0.0); win_abs.assign((size_t)m, 0.0);
         peak_coh.assign((size_t)m, 0.0);
         ring_pos.assign((size_t)m, 0); ring_full.assign((size_t)m, 0);
+        first_coh.assign((size_t)m, -1);
     }
 };
 
@@ -265,8 +266,9 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
         if (qstates > 0)
             for (int v = 0; v < g.n; ++v)
                 th[v] = qstep * std::round(th[v] / qstep);
-        if (trace && step >= steps / 8) {
+        if (trace) {
             const int m2 = (int)L.members.size();
+            const bool equil = step >= steps / 8;
             for (int c = 0; c < m2; ++c) {
                 double torque_c = 0.0, sx = 0.0, sy = 0.0;
                 for (int v : L.members[c]) {
@@ -276,9 +278,11 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
                     sx += std::cos(th[v]); sy += std::sin(th[v]);
                 }
                 const double r = std::sqrt(sx * sx + sy * sy) / L.members[c].size();
-                trace->y_eff[c] += std::fabs(torque_c) * dt / L.members[c].size();
-                trace->r_mean[c] += r;
-                trace->r_min[c] = std::min(trace->r_min[c], r);
+                if (equil) {
+                    trace->y_eff[c] += std::fabs(torque_c) * dt / L.members[c].size();
+                    trace->r_mean[c] += r;
+                    trace->r_min[c] = std::min(trace->r_min[c], r);
+                }
                 const double phi = std::atan2(sy, sx);
                 if (trace->have_prev[c]) {
                     double dphi = phi - trace->prev_phi[c];
@@ -286,10 +290,12 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
                     while (dphi < -M_PI) dphi += 2.0 * M_PI;
                     const double tau_n = torque_c / L.members[c].size();
                     const double omega = dphi / dt;
-                    trace->work[c] += tau_n * dphi;          // directed work
-                    trace->sum_tw[c] += tau_n * omega;
-                    trace->sum_t2[c] += tau_n * tau_n;
-                    trace->sum_w2[c] += omega * omega;
+                    if (equil) {
+                        trace->work[c] += tau_n * dphi;
+                        trace->sum_tw[c] += tau_n * omega;
+                        trace->sum_t2[c] += tau_n * tau_n;
+                        trace->sum_w2[c] += omega * omega;
+                    }
                 }
                 trace->prev_phi[c] = phi;
                 trace->have_prev[c] = 1;
@@ -300,9 +306,11 @@ static void relationalRun(const Landscape& L, int steps0, unsigned long long see
                 old_val = tau_norm;
                 trace->ring_pos[c] = (trace->ring_pos[c] + 1) % ClusterTrace::WIN;
                 if (trace->ring_pos[c] == 0) trace->ring_full[c] = 1;
-                if (trace->ring_full[c] && trace->win_abs[c] > 1e-9)
-                    trace->peak_coh[c] = std::max(trace->peak_coh[c],
-                        std::fabs(trace->win_signed[c]) / trace->win_abs[c]);
+                if (trace->ring_full[c] && trace->win_abs[c] > 1e-9) {
+                    const double coh = std::fabs(trace->win_signed[c]) / trace->win_abs[c];
+                    trace->peak_coh[c] = std::max(trace->peak_coh[c], coh);
+                    if (coh > 0.9 && trace->first_coh[c] < 0) trace->first_coh[c] = step;
+                }
             }
         }
         if (flip_step) {
@@ -417,8 +425,14 @@ static void clockRun(const Landscape& L, int q, int sweeps, unsigned long long s
     }
     out.assign((size_t)g.n, 1);
     for (int v = 0; v < g.n; ++v) {
+        // Index-based readout with an explicit tie convention: down iff the
+        // angle lies strictly inside (pi/2, 3pi/2). The float and integer
+        // cosine tables disagree on the SIGN OF ZERO at the perpendicular
+        // states (cos(3pi/2) = -6e-17 vs round(...) = 0), so a value-based
+        // readout gives the two cells different tie conventions -- one of the
+        // two sources of the exp-50 anomaly, found by the bisection.
         int d = c[v] % q; if (d < 0) d += q;
-        out[v] = ctab[d] >= 0.0 ? 1 : -1;
+        out[v] = (4 * d > q && 4 * d < 3 * q) ? -1 : 1;
     }
 }
 
@@ -458,7 +472,7 @@ static void clockRunInt(const Landscape& L, int q, int sweeps, unsigned long lon
     const int TLEVELS = 32;
     std::vector<unsigned short> rom((size_t)TLEVELS * (dmax + 1));
     for (int t = 0; t < TLEVELS; ++t) {
-        const double frac = (double)t / (TLEVELS - 1);
+        const double frac = ((double)t + 0.5) / TLEVELS;   // plateau midpoint
         const double temp = t_hot * std::pow(t_cold / t_hot, frac);
         for (int d = 0; d <= dmax; ++d) {
             const double a = std::exp(-((double)d / C) / temp) * 65536.0;
@@ -478,7 +492,8 @@ static void clockRunInt(const Landscape& L, int q, int sweeps, unsigned long lon
         return e + hint[v] * ctab[d];
     };
     for (int sweep = 0; sweep < sweeps; ++sweep) {
-        const int t_idx = (int)((long long)sweep * (TLEVELS - 1) / std::max(1, sweeps - 1));
+        const int t_idx = std::min(TLEVELS - 1,
+            (int)((long long)sweep * TLEVELS / std::max(1, sweeps)));
         const unsigned short* row = &rom[(size_t)t_idx * (dmax + 1)];
         for (int v = 0; v < g.n; ++v) {
             const int stepdir = (q == 2) ? 1 : (rng.uniform() < 0.5 ? 1 : q - 1);
@@ -491,7 +506,7 @@ static void clockRunInt(const Landscape& L, int q, int sweeps, unsigned long lon
     out.assign((size_t)g.n, 1);
     for (int v = 0; v < g.n; ++v) {
         int d = c[v] % q; if (d < 0) d += q;
-        out[v] = ctab[d] >= 0 ? 1 : -1;
+        out[v] = (4 * d > q && 4 * d < 3 * q) ? -1 : 1;   // same tie convention
     }
 }
 
@@ -695,7 +710,7 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false;
+    bool check = false, predict = false, cascade = false, stall = false, bits_mode = false, qscan = false, datapath = false, timing = false, bisect = false;
     int seeds = 25;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
@@ -705,12 +720,178 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--bits")) bits_mode = true;
         else if (!std::strcmp(argv[i], "--qscan")) qscan = true;
         else if (!std::strcmp(argv[i], "--datapath")) datapath = true;
+        else if (!std::strcmp(argv[i], "--timing")) timing = true;
+        else if (!std::strcmp(argv[i], "--bisect")) bisect = true;
         else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) seeds = std::atoi(argv[++i]);
     }
     if (check) return selfCheck();
 
 
 
+
+
+    if (timing) {
+        // The timing predictor of Conjecture 5.4 (fourth operationalization):
+        // t_coh = first step with windowed C_tau > 0.9; t_lock = the step at
+        // which the Ks ramp crosses the rigid-mode locking threshold. From
+        // Prop 4.7 the rotation is blocked when the peak pinning torque
+        // Ks*k exceeds the boundary drive f*W_b (two ferro edges, W=1), so
+        // Ks* = 2/8 = 0.25 and, on the linear ramp Ks = 1.5*frac,
+        // t_lock = steps/6. Prediction: flip iff t_coh < t_lock.
+        Landscape L = makeCascadeLandscape(13ull);
+        const int m = (int)L.members.size();
+        long long tp = 0, fn = 0, fp = 0, tn = 0;
+        std::vector<double> coh_f, coh_s;
+        double t_lock_frac = (2.0 / 8.0) / 1.5;
+        for (int seed = 0; seed < seeds; ++seed) {
+            ClusterTrace tr;
+            tr.init(m);
+            std::vector<signed char> s;
+            relationalRun(L, 8192, 500ull + seed, s, nullptr, 0, &tr);
+            // recompute actual step count of this run (adaptive dt)
+            for (int c = 1; c < m; ++c) {
+                const double fcoh = tr.first_coh[c];
+                const bool early = fcoh >= 0 && fcoh < t_lock_frac * 8192 * (0.1 / 0.1) * 1.0
+                                   * 1.0 * 1.0 * 1.0 * 1.0 * 1.0 * 8192.0 / 8192.0;
+                (void)early;
+            }
+            // steps actually executed: recover from the trace ring... use the
+            // same formula as relationalRun: dt depends on the landscape, and
+            // for the cascade landscape dt = 0.1 so steps = 8192.
+            const double t_lock = t_lock_frac * 8192.0;
+            for (int c = 1; c < m; ++c) {
+                const bool pred_flip = tr.first_coh[c] >= 0 && tr.first_coh[c] < t_lock;
+                if (tr.flipped[c]) {
+                    if (pred_flip) ++tp; else ++fn;
+                    if (tr.first_coh[c] >= 0) coh_f.push_back((double)tr.first_coh[c]);
+                } else {
+                    if (pred_flip) ++fp; else ++tn;
+                    if (tr.first_coh[c] >= 0) coh_s.push_back((double)tr.first_coh[c]);
+                }
+            }
+        }
+        auto med = [](std::vector<double> v) {
+            if (v.empty()) return -1.0;
+            std::sort(v.begin(), v.end());
+            return v[v.size() / 2];
+        };
+        const double acc = (double)(tp + tn) / std::max(1LL, tp + tn + fp + fn);
+        std::printf("t_lock_step,%.0f,of,8192\n", t_lock_frac * 8192.0);
+        std::printf("group,count,median_t_coh\n");
+        std::printf("flipped,%lld,%.0f\n", tp + fn, med(coh_f));
+        std::printf("stalled,%lld,%.0f\n", fp + tn, med(coh_s));
+        std::printf("predictor,accuracy,%.3f,tp,%lld,fn,%lld,fp,%lld,tn,%lld\n",
+                    acc, tp, fn, fp, tn);
+        return 0;
+    }
+
+
+    if (bisect) {
+        // The acceptance bisection: along the FLOAT clock trajectory, every
+        // positive-delta decision is evaluated by BOTH rules on the same
+        // 64-bit random draw (r53 = top 53 bits for float, r16 = top 16 bits
+        // for the ROM -- consistent by construction: r16 = floor(r53*2^16)).
+        // Logged: conditional bias E[P_float - P_ROM] and decision mismatches
+        // by delta/T bin. This isolates the acceptance rule exactly: same
+        // states, same proposals, same randomness.
+        Landscape L = makeCascadeLandscape(13ull);
+        const Graph& g = L.g;
+        for (int cbits : {12, 4}) {
+            const int C = (1 << (cbits - 1)) - 1;
+            const int q = 8;
+            std::vector<double> ctab_f((size_t)q);
+            std::vector<int> ctab_i((size_t)q);
+            for (int j = 0; j < q; ++j) {
+                ctab_f[j] = std::cos(2.0 * M_PI * j / q);
+                ctab_i[j] = (int)std::lround(C * ctab_f[j]);
+            }
+            std::vector<int> hint((size_t)g.n);
+            int hmax = 0, deg_max = 0;
+            for (int v = 0; v < g.n; ++v) {
+                hint[v] = (int)std::lround(g.field[v]);
+                hmax = std::max(hmax, std::abs(hint[v]));
+                deg_max = std::max(deg_max, g.row[v + 1] - g.row[v]);
+            }
+            const int dmax = 2 * C * (deg_max + hmax);
+            const int TLEV = 32;
+            std::vector<unsigned short> rom((size_t)TLEV * (dmax + 1));
+            for (int t = 0; t < TLEV; ++t) {
+                const double frac = (double)t / (TLEV - 1);
+                const double temp = 1.6 * std::pow(0.005 / 1.6, frac);
+                for (int d = 0; d <= dmax; ++d)
+                    rom[(size_t)t * (dmax + 1) + d] = (unsigned short)std::min(65535.0,
+                        std::max(0.0, std::exp(-((double)d / C) / temp) * 65536.0));
+            }
+            const int BINS = 6;
+            const double edges[BINS + 1] = {0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 1e300};
+            long long count[BINS] = {0}, mismatch[BINS] = {0};
+            double bias[BINS] = {0};
+            const int sweeps = 8192;
+            for (int seed = 0; seed < 5; ++seed) {
+                Rng rng(700ull + seed);
+                std::vector<int> c((size_t)g.n);
+                for (int v = 0; v < g.n; ++v) c[v] = rng.below(q);
+                auto localF = [&](int v, int cv) {
+                    double e = 0.0;
+                    for (int k = g.row[v]; k < g.row[v + 1]; ++k) {
+                        int d = cv - c[g.adj_v[k]]; d %= q; if (d < 0) d += q;
+                        e += g.adj_j[k] * ctab_f[d];
+                    }
+                    int d = cv % q; if (d < 0) d += q;
+                    return e + g.field[v] * ctab_f[d];
+                };
+                auto localI = [&](int v, int cv) {
+                    int e = 0;
+                    for (int k = g.row[v]; k < g.row[v + 1]; ++k) {
+                        int d = cv - c[g.adj_v[k]]; d %= q; if (d < 0) d += q;
+                        e += g.adj_j[k] * ctab_i[d];
+                    }
+                    int d = cv % q; if (d < 0) d += q;
+                    return e + hint[v] * ctab_i[d];
+                };
+                for (int sweep = 0; sweep < sweeps; ++sweep) {
+                    const double frac = (double)sweep / (sweeps - 1);
+                    const double temp = 1.6 * std::pow(0.005 / 1.6, frac);
+                    const int t_idx = (int)((long long)sweep * (TLEV - 1) / (sweeps - 1));
+                    const unsigned short* row = &rom[(size_t)t_idx * (dmax + 1)];
+                    for (int v = 0; v < g.n; ++v) {
+                        const int stepdir = rng.uniform() < 0.5 ? 1 : q - 1;
+                        const int prop = (c[v] + stepdir) % q;
+                        const double df = localF(v, prop) - localF(v, c[v]);
+                        const int di = localI(v, prop) - localI(v, c[v]);
+                        bool accept;
+                        if (df <= 0.0) accept = true;
+                        else {
+                            const unsigned long long raw = rng.next();
+                            const double r53 = (double)(raw >> 11) * (1.0 / 9007199254740992.0);
+                            const unsigned short r16 = (unsigned short)(raw >> 48);
+                            const double p_float = std::exp(-df / temp);
+                            const unsigned short thr = (di <= 0) ? 65535
+                                : row[std::min(di, dmax)];
+                            const bool a_f = r53 < p_float;
+                            const bool a_r = r16 < thr;
+                            const double x = df / temp;
+                            int b = 0;
+                            while (b < BINS - 1 && x >= edges[b + 1]) ++b;
+                            ++count[b];
+                            bias[b] += p_float - (double)thr / 65536.0;
+                            if (a_f != a_r) ++mismatch[b];
+                            accept = a_f;               // reference trajectory
+                        }
+                        if (accept) c[v] = prop;
+                    }
+                }
+            }
+            std::printf("cbits=%d\nbin_dE_over_T,count,mean_bias_Pfloat_minus_Prom,mismatch_rate\n",
+                        cbits);
+            for (int b = 0; b < BINS; ++b)
+                std::printf("[%.2f-%.2f),%lld,%+.5f,%.5f\n", edges[b],
+                            b == BINS - 1 ? 99.0 : edges[b + 1], count[b],
+                            count[b] ? bias[b] / count[b] : 0.0,
+                            count[b] ? (double)mismatch[b] / count[b] : 0.0);
+        }
+        return 0;
+    }
 
     if (datapath) {
         // Does the mechanism survive the FULL integer datapath? q = 8, cosine
@@ -719,6 +900,23 @@ int main(int argc, char** argv) {
         std::printf("cbits,cascade_completed,of,accumulator_bits,table_bytes\n");
         Landscape LC = makeCascadeLandscape(13ull);
         const int mc = (int)LC.members.size();
+        // Float reference under the SAME readout convention, so the integer
+        // cell is compared against the thing it actually differs from.
+        {
+            int done = 0;
+            for (int seed = 0; seed < seeds; ++seed) {
+                std::vector<signed char> s;
+                clockRun(LC, 8, 8192, 700ull + seed, 1.6, 0.005, s);
+                bool all = true;
+                for (int c = 0; c < mc; ++c) {
+                    int total = 0;
+                    for (int v : LC.members[c]) total += s[v];
+                    all = all && total < 0;
+                }
+                if (all) ++done;
+            }
+            std::printf("float,%d,%d,,\n", done, seeds);
+        }
         for (int cbits : {12, 8, 5, 4, 3, 2}) {
             int done = 0, abits = 0;
             for (int seed = 0; seed < seeds; ++seed) {

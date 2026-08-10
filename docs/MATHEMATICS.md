@@ -195,8 +195,14 @@ cluster (Prop 4.7's volume term). The stall mechanism is therefore not
 missing drive but **late drive**: the refined conjecture is that the
 predictor is the *arrival time* of the first high-`C_τ` window relative to
 the pinning schedule `K_s(t)`, and this is the fourth (untested)
-operationalization. Three tests, one inversion, one mechanistic reading —
-that is the recorded state.
+operationalization. *Status (exp 51, fourth test): the timing predictor `t_coh < t_lock`
+fails at the base rate (accuracy 0.743 vs base 0.754, zero true
+negatives): early-transient coherence is universal, so an unconditioned
+`C_τ` threshold crossing carries no information.* The fifth
+operationalization must condition the window on drive **direction**
+(toward the ground orientation) and on the front's arrival at the
+cluster. Four tests, four failures, one inversion — that is the recorded
+state.
 
 ## 6. Sequential collective computation
 
