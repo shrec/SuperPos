@@ -56,6 +56,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace nspc {
@@ -233,6 +234,161 @@ static EscapeResult relationalEscape(const Escape& E, int steps, unsigned long l
         }
     }
     return r;
+}
+
+
+// ------------------------------------------------- topologies and invariants
+// The two invariants the barrier measurements exposed:
+//   binary      B ~ W_int * cutwidth(G_C) -- the internal edges that must be
+//               broken under the best possible flip ordering;
+//   relational  rigidity ~ W_int * lambda2(L_C) -- the cost of BENDING the
+//               cluster, with the rigid rotation being the exact zero mode
+//               (L*1 = 0), so only the spectral gap resists deformation.
+// Five internal topologies chosen so the two invariants move independently.
+// The dumbbell is the deliberate stress test: cutwidth is high (dense halves,
+// binary should fail) while whole-cluster lambda2 is low (soft hinge, the
+// X axis predicts relational failure) -- but its HALVES are stiff, so if
+// relational still escapes by rotating the halves in sequence, the law must
+// be refined from cluster stiffness to stiff-component stiffness.
+
+static void internalEdges(const std::string& topo, int k, Rng& rng,
+                          std::vector<std::pair<int, int>>& out) {
+    out.clear();
+    if (topo == "complete") {
+        for (int a = 0; a < k; ++a)
+            for (int b = a + 1; b < k; ++b) out.push_back({a, b});
+    } else if (topo == "ring") {
+        for (int a = 0; a < k; ++a) out.push_back({a, (a + 1) % k});
+    } else if (topo == "dumbbell") {
+        const int half = k / 2;
+        for (int a = 0; a < half; ++a)
+            for (int b = a + 1; b < half; ++b) out.push_back({a, b});
+        for (int a = half; a < k; ++a)
+            for (int b = a + 1; b < k; ++b) out.push_back({a, b});
+        out.push_back({0, half});
+    } else if (topo == "grid") {
+        const int side = (int)std::lround(std::sqrt((double)k));
+        for (int r = 0; r < side; ++r)
+            for (int c = 0; c < side; ++c) {
+                if (c + 1 < side) out.push_back({r * side + c, r * side + c + 1});
+                if (r + 1 < side) out.push_back({r * side + c, (r + 1) * side + c});
+            }
+    } else {  // regular4: pairing model, resampled until simple and connected
+        for (int attempt = 0; attempt < 2000; ++attempt) {
+            out.clear();
+            std::vector<int> stubs;
+            for (int v = 0; v < k; ++v) for (int d = 0; d < 4; ++d) stubs.push_back(v);
+            for (int i = (int)stubs.size() - 1; i > 0; --i)
+                std::swap(stubs[i], stubs[rng.below(i + 1)]);
+            bool ok = true;
+            std::vector<std::vector<int>> seen((size_t)k);
+            for (size_t i = 0; i + 1 < stubs.size() && ok; i += 2) {
+                int a = stubs[i], b = stubs[i + 1];
+                if (a == b) { ok = false; break; }
+                if (a > b) std::swap(a, b);
+                for (int w : seen[a]) if (w == b) { ok = false; break; }
+                if (ok) { seen[a].push_back(b); out.push_back({a, b}); }
+            }
+            if (!ok) continue;
+            std::vector<int> mark((size_t)k, 0), queue{0};
+            mark[0] = 1;
+            for (size_t head = 0; head < queue.size(); ++head)
+                for (auto& e : out) {
+                    int other = -1;
+                    if (e.first == queue[head]) other = e.second;
+                    if (e.second == queue[head]) other = e.first;
+                    if (other >= 0 && !mark[other]) { mark[other] = 1; queue.push_back(other); }
+                }
+            if ((int)queue.size() == k) return;
+        }
+        std::fprintf(stderr, "regular4 generation failed\n"); std::exit(2);
+    }
+}
+
+// lambda2 of the unweighted cluster Laplacian: power iteration on
+// (bound*I - L) with the constant vector deflated. Verified in the self-check
+// against the closed forms for complete and ring graphs.
+static double lambdaTwo(const std::vector<std::pair<int, int>>& edges, int k) {
+    std::vector<double> deg((size_t)k, 0.0);
+    for (auto& e : edges) { deg[e.first] += 1; deg[e.second] += 1; }
+    double bound = 0.0;
+    for (int v = 0; v < k; ++v) bound = std::max(bound, deg[v]);
+    bound = 2.0 * bound + 1.0;
+    std::vector<double> x((size_t)k), y((size_t)k);
+    Rng rng(12345ull);
+    for (int v = 0; v < k; ++v) x[v] = rng.uniform() - 0.5;
+    double rayleigh = 0.0;
+    for (int it = 0; it < 4000; ++it) {
+        double mean = 0.0;
+        for (int v = 0; v < k; ++v) mean += x[v] / k;
+        for (int v = 0; v < k; ++v) x[v] -= mean;             // deflate 1-vector
+        for (int v = 0; v < k; ++v) y[v] = (bound - deg[v]) * x[v];
+        for (auto& e : edges) {
+            y[e.first] += x[e.second];
+            y[e.second] += x[e.first];
+        }
+        double norm = 0.0;
+        for (int v = 0; v < k; ++v) norm += y[v] * y[v];
+        norm = std::sqrt(std::max(norm, 1e-300));
+        double dot = 0.0;
+        for (int v = 0; v < k; ++v) { dot += x[v] * y[v]; x[v] = y[v] / norm; }
+        rayleigh = dot;   // converges to bound - lambda2 (largest deflated mode)
+    }
+    return bound - rayleigh;
+}
+
+// Greedy linear-arrangement upper bound on cutwidth: append the node that
+// minimizes the running cut; the maximum running cut over the order is the
+// estimate. Exact on complete graphs and rings, heuristic elsewhere, and
+// labeled as an estimate wherever it is printed.
+static int cutwidthEstimate(const std::vector<std::pair<int, int>>& edges, int k) {
+    int best_over_starts = 1 << 30;
+    for (int start = 0; start < std::min(k, 5); ++start) {
+        std::vector<int> placed((size_t)k, 0);
+        std::vector<int> order{start};
+        placed[start] = 1;
+        auto cutOf = [&](void) {
+            int cut = 0;
+            for (auto& e : edges) cut += placed[e.first] != placed[e.second];
+            return cut;
+        };
+        int peak = cutOf();
+        while ((int)order.size() < k) {
+            int best_v = -1, best_cut = 1 << 30;
+            for (int v = 0; v < k; ++v) {
+                if (placed[v]) continue;
+                placed[v] = 1;
+                const int c = cutOf();
+                placed[v] = 0;
+                if (c < best_cut) { best_cut = c; best_v = v; }
+            }
+            placed[best_v] = 1;
+            order.push_back(best_v);
+            peak = std::max(peak, best_cut);
+        }
+        best_over_starts = std::min(best_over_starts, peak);
+    }
+    return best_over_starts;
+}
+
+// Escape instance over an arbitrary internal topology.
+static Escape makeEscapeTopo(const std::string& topo, int k, int w_int, int w_b,
+                             int b, Rng& rng) {
+    Escape E;
+    E.k = k; E.w_int = w_int; E.w_b = w_b; E.b = b; E.ring = (topo == "ring");
+    E.g.n = 2 * k;
+    std::vector<std::pair<int, int>> edges;
+    for (int c = 0; c < 2; ++c) {
+        internalEdges(topo, k, rng, edges);
+        for (auto& e : edges) E.g.addEdge(c * k + e.first, c * k + e.second, -w_int);
+    }
+    for (int e = 0; e < b; ++e) E.g.addEdge(rng.below(k), k + rng.below(k), w_b);
+    E.g.buildCsr();
+    std::vector<signed char> ground((size_t)E.g.n), trap((size_t)E.g.n, 1);
+    for (int v = 0; v < E.g.n; ++v) ground[v] = v < k ? 1 : -1;
+    E.e_ground = ising(E.g, ground);
+    E.e_trap = ising(E.g, trap);
+    return E;
 }
 
 static double median(std::vector<double> v) {
@@ -421,6 +577,92 @@ static void discover(int n, int instances) {
     }
 }
 
+
+// The collapse experiment: vary topology, k, W_int, W_b, b and schedule time
+// independently, then plot every configuration on two dimensionless axes:
+//   X = W_int * lambda2 / W_b          (rigidity against boundary shear)
+//   Y = T_sim * b * W_b / k            (rotation time actually available)
+// If the success boundary is shared across topologies, there is a law; if the
+// dumbbell breaks it, the law needs component stiffness instead of cluster
+// stiffness -- either outcome is progress and both are printable.
+static void phaseScan() {
+    std::printf("topology,k,w_int,w_b,b,steps,lambda2,cutwidth_est,X,Y,"
+                "rel_success,of\n");
+    const char* topos[5] = {"complete", "ring", "regular4", "dumbbell", "grid"};
+    for (int t = 0; t < 5; ++t) {
+        const std::string topo = topos[t];
+        const bool is_grid = topo == "grid";
+        const int ks[3] = {is_grid ? 9 : 8, 16, is_grid ? 36 : 32};
+
+        struct Cfg { int k, w_int, w_b, b, steps; };
+        std::vector<Cfg> cfgs;
+        for (int ki = 0; ki < 3; ++ki)
+            for (int steps : {2048, 8192, 32768})
+                cfgs.push_back({ks[ki], 1, 1, 2, steps});
+        const int km = 16;
+        cfgs.push_back({km, 2, 1, 2, 8192});
+        cfgs.push_back({km, 4, 1, 2, 8192});
+        cfgs.push_back({km, 1, 2, 2, 8192});
+        cfgs.push_back({km, 2, 2, 2, 8192});
+        cfgs.push_back({km, 1, 1, 4, 8192});
+
+        for (auto& c : cfgs) {
+            Rng gen(777ull + t * 1000 + c.k * 7 + c.w_int * 3 + c.w_b + c.b + c.steps / 1024);
+            std::vector<std::pair<int, int>> edges;
+            internalEdges(topo, c.k, gen, edges);
+            const double l2 = lambdaTwo(edges, c.k);
+            const int cw = cutwidthEstimate(edges, c.k);
+
+            Rng gen2(888ull + t * 1000 + c.k);
+            const Escape E = makeEscapeTopo(topo, c.k, c.w_int, c.w_b, c.b, gen2);
+            int success = 0;
+            for (int seed = 0; seed < 25; ++seed)
+                if (relationalEscape(E, c.steps, 3000ull + seed).escaped) ++success;
+
+            const double x = c.w_int * l2 / c.w_b;
+            const double y = (c.steps * 0.1) * c.b * c.w_b / c.k;
+            std::printf("%s,%d,%d,%d,%d,%d,%.4f,%d,%.3f,%.1f,%d,25\n",
+                        topo.c_str(), c.k, c.w_int, c.w_b, c.b, c.steps, l2, cw,
+                        x, y, success);
+        }
+    }
+}
+
+// The binary invariant: measured barrier against W_int * cutwidth across
+// topologies where binary can still escape at all.
+static void cutwidthScan() {
+    std::printf("topology,k,cutwidth_est,predicted_2W_cw...no,measured_B,escapes,of\n");
+    struct Row { const char* topo; int k; };
+    const Row rows[] = {{"complete", 4}, {"complete", 8}, {"ring", 8}, {"ring", 32},
+                        {"grid", 9}, {"grid", 16}, {"dumbbell", 8}, {"dumbbell", 16},
+                        {"regular4", 8}, {"regular4", 16}};
+    for (auto& row : rows) {
+        Rng gen(999ull + row.k);
+        std::vector<std::pair<int, int>> edges;
+        internalEdges(row.topo, row.k, gen, edges);
+        const int cw = cutwidthEstimate(edges, row.k);
+        Rng gen2(555ull + row.k);
+        const Escape E = makeEscapeTopo(row.topo, row.k, 1, 1, 2, gen2);
+        int best_escapes = -1;
+        double best_barrier = -1.0;
+        for (double temp : {0.6, 1.0, 1.6, 2.4, 3.2}) {
+            int escapes = 0;
+            std::vector<double> barriers;
+            for (int seed = 0; seed < 25; ++seed) {
+                const EscapeResult r = binaryEscape(E, temp, 20000, 100ull + seed);
+                if (r.escaped) { ++escapes; barriers.push_back(r.barrier); }
+            }
+            const double med = median(barriers);
+            if (escapes > best_escapes ||
+                (escapes == best_escapes && med >= 0 && med < best_barrier)) {
+                best_escapes = escapes; best_barrier = med;
+            }
+        }
+        std::printf("%s,%d,%d,,%.1f,%d,25\n", row.topo, row.k, cw, best_barrier,
+                    best_escapes);
+    }
+}
+
 // ---------------------------------------------------------------- self-check
 
 static int selfCheck() {
@@ -498,6 +740,38 @@ static int selfCheck() {
                     "escape machinery", bin_ok, rel_ok, ok ? "ok" : "FAIL");
     }
 
+    // 5. lambda2 matches the closed forms: complete k -> k, ring k ->
+    //    2 - 2 cos(2 pi / k). The invariant driving the X axis must be exact
+    //    where exactness is checkable.
+    {
+        std::vector<std::pair<int, int>> edges;
+        Rng rng(6ull);
+        internalEdges("complete", 12, rng, edges);
+        const double l2c = lambdaTwo(edges, 12);
+        internalEdges("ring", 24, rng, edges);
+        const double l2r = lambdaTwo(edges, 24);
+        const double ring_exact = 2.0 - 2.0 * std::cos(2.0 * M_PI / 24.0);
+        const bool ok = std::fabs(l2c - 12.0) < 1e-4 && std::fabs(l2r - ring_exact) < 1e-6;
+        if (!ok) ++failures;
+        std::printf("%-30s K12 %.4f/12  C24 %.6f/%.6f  %s\n", "lambda2 closed forms",
+                    l2c, l2r, ring_exact, ok ? "ok" : "FAIL");
+    }
+
+    // 6. The cutwidth estimate is exact where the exact value is known:
+    //    K8 -> 16, C8 -> 2.
+    {
+        std::vector<std::pair<int, int>> edges;
+        Rng rng(7ull);
+        internalEdges("complete", 8, rng, edges);
+        const int cwc = cutwidthEstimate(edges, 8);
+        internalEdges("ring", 8, rng, edges);
+        const int cwr = cutwidthEstimate(edges, 8);
+        const bool ok = cwc == 16 && cwr == 2;
+        if (!ok) ++failures;
+        std::printf("%-30s K8 %d/16  C8 %d/2  %s\n", "cutwidth known values",
+                    cwc, cwr, ok ? "ok" : "FAIL");
+    }
+
     std::printf("%s\n", failures == 0 ? "self-check PASSED" : "self-check FAILED");
     return failures == 0 ? 0 : 1;
 }
@@ -506,12 +780,14 @@ static int selfCheck() {
 
 int main(int argc, char** argv) {
     using namespace nspc;
-    bool check = false, scan = false, disc = false;
+    bool check = false, scan = false, disc = false, phase = false, cut = false;
     int n = 256, instances = 10;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--self-check")) check = true;
         else if (!std::strcmp(argv[i], "--scan")) scan = true;
         else if (!std::strcmp(argv[i], "--discover")) disc = true;
+        else if (!std::strcmp(argv[i], "--phase")) phase = true;
+        else if (!std::strcmp(argv[i], "--cutwidth")) cut = true;
         else if (!std::strcmp(argv[i], "--n") && i + 1 < argc) n = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--instances") && i + 1 < argc) instances = std::atoi(argv[++i]);
     }
@@ -528,7 +804,9 @@ int main(int argc, char** argv) {
     }
 
     if (disc) { discover(n, instances); return 0; }
+    if (phase) { phaseScan(); return 0; }
+    if (cut) { cutwidthScan(); return 0; }
 
-    std::printf("modes: --self-check --scan --discover\n");
+    std::printf("modes: --self-check --scan --discover --phase --cutwidth\n");
     return 0;
 }
