@@ -1714,3 +1714,95 @@ polynomially much extractable information.** The exponential is real for uses
 that consume readings (hashing, sampling, sketching — many distinct functions
 from few parameters); it is not storage, and the earlier comparison to quantum
 state ("N^{2N} words") overstated it. Corrected in QUANTUM_CORRESPONDENCE.md.
+
+---
+
+## Experiment 42 — does the relational representation compute?
+
+The question the project owner posed, in its sharpest form: take ONE
+optimization task, run it through a binary representation and through a
+geometric relational one (bodies with phases, couplings, mass), and measure —
+transitions, operations, memory, time, scaling with N. Not "does it resemble
+quantum", but "is there a computational resource in the relations". And the
+sequence: physical intuition -> minimal mathematical model -> CPU experiment ->
+measurement -> hardware hypothesis.
+
+`cpp/nspc_relational_bench.cpp`. Task: Ising ground state, J in {-1,+1}, two
+families (random 3-regular; geometric 3-NN in the unit square), N in
+{64, 256, 1024}. Three solvers in one file sharing generator, PRNG, energy,
+timer: BINARY (single-flip Metropolis, experiment 39's champion), RELATIONAL
+(Kuramoto gradient flow with SHIL binarization and per-node mobility — the
+oscillator-Ising-machine scheme), PACKED (identical dynamics, 16-bit phases,
+4096-entry integer sine table).
+
+**The design was adversarially refereed BEFORE the scored run** — three agents
+hunting fairness holes, dynamics errors, and metric gaps. All three returned
+FLAWED, and four load-bearing fixes were applied before scoring: an equal
+frozen 9-configuration tuning budget per solver family on held-out instances
+(the binary schedule was a tuned incumbent, the oscillator's a guess); a
+target floor of one energy quantum (below it, "within 1%" silently meant
+"exactly optimal" at N=64); double-buffered state counted at its true size;
+the ablation renamed from inertia to mobility (first-order dynamics carry no
+momentum). The dynamics referee also confirmed independently: the gradient
+flow is sign-correct as fixed, dt=0.1 is stable on 3-regular, the schedule is
+standard OIM practice and not a strawman, and sign(cos th) is the standard
+readout.
+
+Two bugs the self-check caught before any result was recorded: the gradient
+sign was inverted (phases converged to +-pi/2, where the readout carries no
+state — 0/64 binarized), and the packed variant inherited it.
+
+### The verdict, tuned and refereed
+
+Time-to-target, target = best-any-solver + max(1%, one quantum), equal
+measured base budgets, doubling escalation, deadline scaled with N:
+
+| family | N | binary ms | relational ms | packed ms | binary advantage |
+|---|---:|---:|---:|---:|---:|
+| random3 | 64 | 0.12 | 6.0 | 4.0 | 48x |
+| random3 | 256 | 1.9 | 99.5 (7/8) | 63.3 | 53x |
+| random3 | 1024 | 14.9 | 1530 | 251.8 | 102x |
+| geometric | 64 | 0.05 | 3.3 | 2.3 | 65x |
+| geometric | 256 | 4.8 | 114.4 | 82.9 | 24x |
+| geometric | 1024 | 10.7 | 447.2 | 99.0 | 42x |
+
+And the deeper number: binary needs FEWER passes too (224 vs 1016 at N=64;
+992 vs 4088 at geometric-256). The narrowing curve agrees — binary is ahead at
+every checkpoint until both plateau. So the relational pass does not process
+more per pass; it processes less, and costs more.
+
+**The hypothesis "one relational transformation carries the equivalent of
+thousands of classical candidates" is refuted on this task, on CPU.** The
+relational representation lost on every axis measured: wall-clock (24-102x),
+passes, memory (16 bytes/node vs 1), and reliability (one N=256 timeout).
+
+### What survives
+
+- **The 16-bit packed variant preserves the dynamics** (self-checked within
+  noise of float) and runs 2-6x faster than float — a real precision-
+  robustness result: the phase dynamics need no more than 16 bits and an
+  8 KB sine table. That is a statement about hardware cost, not about
+  algorithmic advantage.
+- **Mobility ablation** (geometric, N=256): uniform -312, degree-scaled -308,
+  random ladder -298. Heterogeneous mobility HURT here. The "heavy body =
+  stable attractor" intuition found no support in first-order dynamics; an
+  inertial (second-order) test remains open.
+- **The three-level program stands, with level 1 now answered.** Software
+  geometry (level 1) shows no representational advantage on CPU: simulating
+  the physics costs more than searching directly. The case for levels 2-3
+  (oscillator arrays, magnetic/spintronic substrates) must therefore rest
+  entirely on physics doing the update in parallel physical time — which is
+  exactly where the Ising-machine field operates, and exactly what a CPU
+  simulation cannot show. A hardware hypothesis is not refuted; a software
+  shortcut to it is.
+
+### Scope limits (referee items not implemented, recorded so the claim stays
+inside its evidence)
+
+8 instances per cell and a single seed per instance (thin statistics, no CIs);
+three N points (no scaling-exponent fit claimed); no adversarial families
+(triangle-dense frustration that breaks XY rounding; tall-barrier instances
+that break single-flip); passes are dt-dependent and reported only as a
+diagnostic, wall-clock is the metric; best-known defined by the solvers under
+test, no exact reference at N=64. The conclusion is therefore scoped to:
+sparse local Ising families, CPU execution, these three solvers.
